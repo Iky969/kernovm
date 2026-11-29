@@ -22,6 +22,15 @@ Pure-Kotlin RISC-V (`RV64` profile target & `RV32IMA` execution core) Linux Virt
 
 ---
 
+## 📚 Documentation
+
+- [First-run guide](docs/ONBOARDING.md) — image / VM / session model and a recommended first boot.
+- [Supported guests](docs/SUPPORTED_GUESTS.md) — architecture boundary, accepted and rejected images, and the code that enforces them.
+- [Public reference findings](docs/REFERENCE_FINDINGS.md) — cited, non-source research on comparable Android Linux/VM apps and how it maps to KernoVM.
+- [Release signing notes](docs/RELEASE_SIGNING.md) — why the keystores in this repository are demo-only.
+
+---
+
 ## 🛠️ Project Origin & Licensing
 
 * **Origin & Scaffolding**: This application was structured and scaffolded using **Google AI Studio**.

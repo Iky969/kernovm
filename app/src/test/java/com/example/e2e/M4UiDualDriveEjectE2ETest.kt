@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ImageKind
 import com.example.data.ImageRepository
@@ -37,6 +39,7 @@ import com.example.ui.viewmodel.ImageViewModel
 import com.example.ui.viewmodel.VmListViewModel
 import com.example.vm.VmSessionManager
 import com.example.vm.VmStatus
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -75,6 +78,9 @@ class M4UiDualDriveEjectE2ETest {
     private lateinit var vmRepo: VmRepository
     private lateinit var imageRepo: ImageRepository
     private lateinit var sessionManager: VmSessionManager
+    private val trackedViewModels = mutableListOf<ViewModel>()
+
+    private fun <T : ViewModel> T.tracked(): T = also { trackedViewModels.add(it) }
 
     @Before
     fun setUp() {
@@ -87,6 +93,8 @@ class M4UiDualDriveEjectE2ETest {
 
     @After
     fun tearDown() {
+        trackedViewModels.forEach { it.viewModelScope.cancel() }
+        trackedViewModels.clear()
         sessionManager.stopVm()
         db.close()
     }
@@ -168,7 +176,7 @@ class M4UiDualDriveEjectE2ETest {
 
     @Test
     fun f12_t1_storeScreenDisplaysAlpineRv64ItemAndDownloadButton() {
-        val viewModel = ImageViewModel(imageRepo)
+        val viewModel = ImageViewModel(imageRepo).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 StoreScreen(viewModel = viewModel)
@@ -315,7 +323,7 @@ class M4UiDualDriveEjectE2ETest {
 
     @Test
     fun f12_t2_storeScreenDoesNotRenderAlpineRv32Anywhere() {
-        val viewModel = ImageViewModel(imageRepo)
+        val viewModel = ImageViewModel(imageRepo).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 StoreScreen(viewModel = viewModel)
@@ -457,7 +465,7 @@ class M4UiDualDriveEjectE2ETest {
         sessionManager.startVm(vmRepo.getProfileById(pid)!!)
         awaitVmStatus(VmStatus.RUNNING)
 
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -540,7 +548,7 @@ class M4UiDualDriveEjectE2ETest {
         sessionManager.startVm(vmRepo.getProfileById(pid)!!)
         awaitVmStatus(VmStatus.RUNNING)
 
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -553,7 +561,7 @@ class M4UiDualDriveEjectE2ETest {
 
     @Test
     fun f13_t2_consoleInspectorDisablesEjectButtonWhenVmStopped() {
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -606,7 +614,7 @@ class M4UiDualDriveEjectE2ETest {
         sessionManager.startVm(vmRepo.getProfileById(pid)!!)
         awaitVmStatus(VmStatus.RUNNING)
 
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -633,7 +641,7 @@ class M4UiDualDriveEjectE2ETest {
         )
         sessionManager.startVm(vmRepo.getProfileById(pid)!!)
         awaitVmStatus(VmStatus.RUNNING)
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -650,7 +658,7 @@ class M4UiDualDriveEjectE2ETest {
 
     @Test
     fun tier3_f2xF12_storeAndEditorRenderZeroQemuStringsWhileExposingRv64AndAlpineRv64() {
-        val imgVm = ImageViewModel(imageRepo)
+        val imgVm = ImageViewModel(imageRepo).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 StoreScreen(viewModel = imgVm)
@@ -698,19 +706,26 @@ class M4UiDualDriveEjectE2ETest {
             )
             good to bad
         }
-        val viewModel = VmListViewModel(vmRepo, imageRepo, sessionManager)
-        composeRule.setContent {
-            KernoVmTheme {
-                com.example.ui.screens.VmListScreen(viewModel = viewModel, onOpenConsole = {})
+        val viewModel = VmListViewModel(vmRepo, imageRepo, sessionManager).tracked()
+        try {
+            composeRule.setContent {
+                KernoVmTheme {
+                    com.example.ui.screens.VmListScreen(viewModel = viewModel, onOpenConsole = {})
+                }
             }
+            composeRule.waitUntil(5000L) {
+                ShadowLooper.idleMainLooper()
+                viewModel.uiState.value.availableIsos.any { it.id == goodIso.id }
+            }
+            val emitted = viewModel.uiState.value
+            assertEquals(listOf(goodIso.id), emitted.availableIsos.map { it.id })
+            assertTrue(emitted.availableIsos.none { it.id == badId })
+        } finally {
+            // Stop the ViewModel's flow collectors before Robolectric tears the
+            // looper down; leaving them running caused an intermittent
+            // UncaughtExceptionsBeforeTest failure on CI.
+            viewModel.viewModelScope.cancel()
         }
-        composeRule.waitUntil(5000L) {
-            ShadowLooper.idleMainLooper()
-            viewModel.uiState.value.availableIsos.any { it.id == goodIso.id }
-        }
-        val emitted = viewModel.uiState.value
-        assertEquals(listOf(goodIso.id), emitted.availableIsos.map { it.id })
-        assertTrue(emitted.availableIsos.none { it.id == badId })
     }
 
     @Test
@@ -730,7 +745,7 @@ class M4UiDualDriveEjectE2ETest {
         sessionManager.startVm(vmRepo.getProfileById(pid)!!)
         awaitVmStatus(VmStatus.RUNNING)
 
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -766,7 +781,7 @@ class M4UiDualDriveEjectE2ETest {
         awaitVmStatus(VmStatus.RUNNING)
         assertEquals(listOf("vda" to 0, "vdb" to 1), FdtInspector.parse(sessionManager.activeDtbBytes!!).bootIndices)
 
-        val consoleVm = ConsoleViewModel(sessionManager)
+        val consoleVm = ConsoleViewModel(sessionManager).tracked()
         composeRule.setContent {
             KernoVmTheme {
                 ConsoleScreen(viewModel = consoleVm, onNavigateBackToVms = {})
@@ -791,7 +806,7 @@ class M4UiDualDriveEjectE2ETest {
                 E2eTestFixtures.mockResponse(req, 200, archiveBytes, "application/gzip")
             }
         )
-        val imgVm = ImageViewModel(mockRepo)
+        val imgVm = ImageViewModel(mockRepo).tracked()
         imgVm.downloadStoreItem(originalItem.copy(expectedSha256 = sha, sizeBytes = archiveBytes.size.toLong()))
 
         composeRule.setContent {

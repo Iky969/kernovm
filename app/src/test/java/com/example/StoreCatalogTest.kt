@@ -73,6 +73,21 @@ class StoreCatalogTest {
     }
 
     @Test
+    fun downloadableStoreItemsPublishSha256Digest() {
+        val downloadable = StoreCatalog.items.filter { it.downloadUrl.isNotEmpty() }
+        assertTrue("Catalog must contain downloadable items", downloadable.isNotEmpty())
+        for (item in downloadable) {
+            val digest = item.expectedSha256
+            assertNotNull("Downloadable item '${item.name}' must publish a SHA-256 digest", digest)
+            requireNotNull(digest)
+            assertTrue(
+                "SHA-256 for '${item.name}' must be 64 lowercase hex characters",
+                digest.matches(Regex("^[0-9a-f]{64}$"))
+            )
+        }
+    }
+
+    @Test
     fun vmProfileArchitectureAndEngineFieldsDefaults() {
         val profile = VmProfile(
             name = "Test Profile",

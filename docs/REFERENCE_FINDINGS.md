@@ -35,7 +35,7 @@ or REA analysis was performed on those apps.
 
 ## Recommended application to KernoVM
 1. Publish a short architecture/boundary page stating exactly which guests are expected to boot, which images are rejected, and what performance to expect.[9][10][8]
-2. Add a first-run guide that explains download → SHA-256 verification → extraction. KernoVM already has strict streaming SHA-256 checks in `ImageRepository`; the gap is visibility, not implementation.[3][16]
+2. A first-run guide now explains download → SHA-256 verification → extraction, and the Store card publishes the expected digest prefix with a "verified on download" label. KernoVM already had strict streaming SHA-256 checks in `ImageRepository`; this change exposes them to users.[3][16]
 3. Make the existing Image / VM / Session concepts explicit in UI language, following UserLAnd's three-tab clarity.[27]
 4. If limits or paid tiers are introduced later, publish a comparison table and timer rules instead of relying on in-app discovery.[11][14][20]
 5. Document each permission purpose and keep network services localhost by default unless the user opts into LAN access.[19][16][5]

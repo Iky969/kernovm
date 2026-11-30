@@ -529,7 +529,17 @@ private fun StoreItemCard(
                 }
             }
 
-            // License & Action Row
+            // Integrity & License & Action Row
+            val integrityLabel = item.expectedSha256?.let { digest ->
+                "SHA-256: ${digest.take(12)}… (verified on download)"
+            } ?: "SHA-256: built-in asset (no remote download)"
+            Text(
+                text = integrityLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = TerminalTextMuted,
+                modifier = Modifier.testTag("store_integrity_${item.id}")
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

@@ -12,8 +12,9 @@ KernoVM expects the user to understand three separate things:
 ## Recommended first session
 1. Open **Store** and choose the Alpine RV64 ISO plus, if a persistent disk is
    wanted, the Alpine RV64 rootfs entry.
-2. Let the download finish. KernoVM verifies the SHA-256 digest before the
-   extracted artifact is accepted.
+2. Let the download finish. The Store card shows the expected SHA-256 prefix
+   and the label "verified on download"; KernoVM verifies the digest before
+   the extracted artifact is accepted.
 3. Create a VM profile with the ISO attached read-only as `/dev/vda` and the
    writable target disk as `/dev/vdb`.
 4. Start the session, wait for the RISC-V console, then install or log in.

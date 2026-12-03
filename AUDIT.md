@@ -476,6 +476,10 @@ No `WebView`, no JS, no `FileProvider`, no external-file intents, no secrets, no
 
 ---
 
+---
+
+> **Catatan repo migrasi (2026-12-03):** repo remote eksperimental `Iky969/vm` (dengan rilis `v0.1.0`, history, keystore ter-commit) **dihapus**; repo baru profesional **`Iky969/kernovm`** dibuat (public, `main`, topics, description jelas, README profesional tanpa emoji); referensi `Iky969/vm`→`Iky969/kernovm` diperbarui di kode/test/docs/CI; riwayat **di-scrub keystore** + kunci **dirotasi**; rilis profesional **`v0.1.0`** + APK ter-build + `SHA256SUMS.txt` di `Iky969/kernovm`. Bagian ini merujuk audit asli repo `Iky969/vm` @ `7e56cb2`.
+
 *Laporan ini dihasilkan dari review full repo `Iky969/vm` @ `7e56cb2` + `./gradlew testDebugUnitTest`. Tidak ada klaim runtime Android device.*
 
 ---

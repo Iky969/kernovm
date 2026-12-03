@@ -1,5 +1,7 @@
 package com.example.emulator
 
+import com.example.runCatchingSafe
+
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -35,7 +37,7 @@ object Iso9660Inspector {
         if (len < PVD_OFFSET + 128L) {
             return Iso9660Metadata(false, "", 512, len / 512L, len)
         }
-        return runCatching {
+        return runCatchingSafe {
             RandomAccessFile(file, "r").use { raf ->
                 raf.seek(PVD_OFFSET)
                 val pvd = ByteArray(256)
@@ -512,7 +514,7 @@ class VirtioBlockDevice(
 
     override fun close() {
         isDetached = true
-        runCatching {
+        runCatchingSafe {
             synchronized(raf) { raf.close() }
         }
     }

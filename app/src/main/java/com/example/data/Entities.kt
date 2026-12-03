@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.runCatchingSafe
+
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.emulator.DeviceTreeBuilder
@@ -46,7 +48,7 @@ data class VmProfile(
     val engineType: String = ENGINE_KERNO_KOTLIN
 ) {
     fun resolvedThreadPriority(): CpuThreadPriority {
-        return runCatching { CpuThreadPriority.valueOf(cpuThreadPriority) }
+        return runCatchingSafe { CpuThreadPriority.valueOf(cpuThreadPriority) }
             .getOrDefault(CpuThreadPriority.NORMAL)
     }
 
@@ -92,10 +94,10 @@ data class LocalImage(
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun resolvedKind(): ImageKind =
-        runCatching { ImageKind.valueOf(kind) }.getOrDefault(ImageKind.KERNEL_IMAGE)
+        runCatchingSafe { ImageKind.valueOf(kind) }.getOrDefault(ImageKind.KERNEL_IMAGE)
 
     fun resolvedSourceType(): ImageSourceType =
-        runCatching { ImageSourceType.valueOf(sourceType) }.getOrDefault(ImageSourceType.SAF_IMPORT)
+        runCatchingSafe { ImageSourceType.valueOf(sourceType) }.getOrDefault(ImageSourceType.SAF_IMPORT)
 
     companion object {
         const val ARCH_RISCV64 = "RISC-V 64-bit (RV64)"

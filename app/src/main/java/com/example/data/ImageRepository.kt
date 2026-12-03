@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.runCatchingSafe
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -149,7 +151,7 @@ class ImageRepository(
      */
     suspend fun saveConsoleLogForVm(profile: VmProfile, content: String): Result<File> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingSafe {
                 val bytes = content.toByteArray(Charsets.UTF_8)
                 val currentUsage = computeVmStorageUsageBytes(profile)
                 val quotaBytes = profile.storageQuotaMb.toLong() * 1024L * 1024L
@@ -177,7 +179,7 @@ class ImageRepository(
         onProgress: (TransferProgress) -> Unit = {}
     ): Result<LocalImage> = withContext(Dispatchers.IO) {
         var tempFile: File? = null
-        runCatching {
+        runCatchingSafe {
             require(
                 kind == ImageKind.KERNEL_IMAGE ||
                     kind == ImageKind.DEVICE_TREE ||
@@ -322,7 +324,7 @@ class ImageRepository(
         mirrorUrls: List<String> = emptyList(),
         onProgress: (TransferProgress) -> Unit = {}
     ): Result<LocalImage> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingSafe {
             val trimmedUrl = url.trim()
             val candidateUrls = resolveCandidateDownloadUrls(trimmedUrl, mirrorUrls)
             require(candidateUrls.isNotEmpty()) {
@@ -357,7 +359,7 @@ class ImageRepository(
                 var extractedFile: File? = null
                 try {
                     coroutineContext.ensureActive()
-                    val host = runCatching { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
+                    val host = runCatchingSafe { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
                     val progressLabel = if (candidateUrls.size > 1) {
                         "$name (Sumber ${index + 1}/${candidateUrls.size}: $host)"
                     } else {
@@ -472,14 +474,14 @@ class ImageRepository(
                     if (e is kotlinx.coroutines.CancellationException) {
                         throw e
                     }
-                    val host = runCatching { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
+                    val host = runCatchingSafe { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
                     val msg = e.message ?: e.javaClass.simpleName
                     attemptFailures.add("$host ($msg)")
                 }
             }
 
             if (successResult != null) {
-                return@runCatching successResult
+                return@runCatchingSafe successResult
             }
 
             val hasShaMismatch = attemptFailures.any { it.contains("SHA-256") }
@@ -512,10 +514,10 @@ class ImageRepository(
         overrideSha256: String? = null,
         onProgress: (TransferProgress) -> Unit = {}
     ): Result<LocalImage> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingSafe {
             if (item.targetKind == ImageKind.BUILTIN_ROM && item.downloadUrl.isBlank()) {
                 val existing = imageDao.getById(DiagnosticMonitorRom.BUILTIN_IMAGE_ID)
-                if (existing != null) return@runCatching existing
+                if (existing != null) return@runCatchingSafe existing
                 val entity = LocalImage(
                     id = DiagnosticMonitorRom.BUILTIN_IMAGE_ID,
                     name = item.name,
@@ -528,7 +530,7 @@ class ImageRepository(
                     architectureTag = LocalImage.ARCH_RV32IMA_MMODE_NOMMU
                 )
                 val id = imageDao.insert(entity)
-                return@runCatching entity.copy(id = id)
+                return@runCatchingSafe entity.copy(id = id)
             }
 
             val trimmedUrl = item.downloadUrl.trim()
@@ -570,7 +572,7 @@ class ImageRepository(
                 var extractedFile: File? = null
                 try {
                     coroutineContext.ensureActive()
-                    val host = runCatching { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
+                    val host = runCatchingSafe { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
                     val progressLabel = if (candidateUrls.size > 1) {
                         "${item.name} (Mirror ${index + 1}/${candidateUrls.size}: $host)"
                     } else {
@@ -720,14 +722,14 @@ class ImageRepository(
                     if (e is kotlinx.coroutines.CancellationException) {
                         throw e
                     }
-                    val host = runCatching { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
+                    val host = runCatchingSafe { Uri.parse(candidateUrl).host }.getOrNull().orEmpty().ifBlank { candidateUrl }
                     val msg = e.message ?: e.javaClass.simpleName
                     attemptFailures.add("$host ($msg)")
                 }
             }
 
             if (successResult != null) {
-                return@runCatching successResult
+                return@runCatchingSafe successResult
             }
 
             val hasShaMismatch = attemptFailures.any { it.contains("SHA-256") }
@@ -760,12 +762,12 @@ class ImageRepository(
     private fun safeDeleteOwnedFile(localPath: String) {
         if (localPath.isBlank()) return
         val f = File(localPath)
-        val canonical = runCatching { f.canonicalFile }.getOrNull() ?: return
+        val canonical = runCatchingSafe { f.canonicalFile }.getOrNull() ?: return
         val roots = listOf(context.filesDir, context.cacheDir, context.getExternalFilesDir(null))
             .filterNotNull()
-            .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+            .mapNotNull { runCatchingSafe { it.canonicalFile }.getOrNull() }
         if (roots.any { canonical.path == it.path || canonical.path.startsWith(it.path + File.separator) }) {
-            runCatching { if (canonical.isFile) canonical.delete() }
+            runCatchingSafe { if (canonical.isFile) canonical.delete() }
         }
     }
 
@@ -906,7 +908,7 @@ class ImageRepository(
     fun queryDocumentMeta(uri: Uri): Pair<String, Long> {
         var name = ""
         var size = -1L
-        runCatching {
+        runCatchingSafe {
             context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -924,7 +926,7 @@ class ImageRepository(
      */
     suspend fun createEmptyVirtualDisk(name: String, sizeMb: Int): Result<LocalImage> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingSafe {
                 val clampedMb = sizeMb.coerceIn(4, 1024)
                 val sizeBytes = clampedMb.toLong() * 1024L * 1024L
                 val cleanName = name.trim().ifBlank { "disk_${clampedMb}mb.img" }

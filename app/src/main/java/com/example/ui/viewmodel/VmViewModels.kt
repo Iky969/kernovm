@@ -1,5 +1,7 @@
 package com.example.ui.viewmodel
 
+import com.example.runCatchingSafe
+
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -165,7 +167,7 @@ class VmListViewModel(
         viewModelScope.launch {
             val img = imageRepository.getImageById(dtbId)
             inspectedDtb.value = if (img != null) {
-                runCatching { FdtInspector.parse(imageRepository.readImageBytes(img)) }.getOrNull()
+                runCatchingSafe { FdtInspector.parse(imageRepository.readImageBytes(img)) }.getOrNull()
             } else {
                 null
             }

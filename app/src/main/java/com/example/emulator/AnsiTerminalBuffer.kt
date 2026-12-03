@@ -1,5 +1,7 @@
 package com.example.emulator
 
+import com.example.runCatchingSafe
+
 /**
  * Deterministic VT100 / ANSI (ECMA-48) terminal screen state machine implemented from
  * scratch in pure Kotlin (zero JNI dependencies, full JVM unit-testability).
@@ -800,7 +802,7 @@ class AnsiTerminalBuffer(
     }
 
     private fun createGrid(r: Int, c: Int): Array<Array<Cell>> {
-        val theme = runCatching { activeTheme }.getOrNull() ?: ColorTheme.DEFAULT
+        val theme = runCatchingSafe { activeTheme }.getOrNull() ?: ColorTheme.DEFAULT
         val fg = theme.defaultFg
         val bg = theme.defaultBg
         return Array(r) { Array(c) { Cell(fgArgb = fg, bgArgb = bg) } }

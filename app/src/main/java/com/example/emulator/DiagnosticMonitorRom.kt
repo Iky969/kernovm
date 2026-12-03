@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * - Initializes UART 8250 via LCR.DLAB (writes DLL/DLM, then 8N1 LCR=0x03)
  * - Reads `misa` CSR and verifies the FDT magic at `a1` (DTB pointer)
  * - Prints boot telemetry and provides an interactive serial shell (`kernovm# `)
- * - Parks cleanly via `WFI` while waiting for UART RX input (near-0% idle CPU)
+ * - Parks cleanly via `WFI`, parked until UART RX (or timer/control wake); no busy-spin
  * - Supports commands: `help`, `info`, `time`, `clear`, `reboot` (SYSCON 0x7777),
  *   and `poweroff` (SYSCON 0x5555), plus Backspace, Ctrl+C, and Ctrl+L.
  */

@@ -1,5 +1,7 @@
 package com.example.vm
 
+import com.example.runCatchingSafe
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Process
@@ -257,7 +259,7 @@ class VmSessionManager(
                 )
             }
             activeDtbBytes = dtbBytes
-            val initialParsedFdt = runCatching { FdtInspector.parse(dtbBytes) }.getOrNull()
+            val initialParsedFdt = runCatchingSafe { FdtInspector.parse(dtbBytes) }.getOrNull()
 
             val effectiveRamMb = (effectiveRamBytes / MB).toInt().coerceAtLeast(VmRepository.MIN_RAM_MB)
             when (
@@ -334,7 +336,7 @@ class VmSessionManager(
 
             // Apply configured thread priority via Process.setThreadPriority; does not create additional CPU harts.
             // cpuThreadCount does not create additional CPU harts; RV32IMA is single-hart; Process.setThreadPriority applied.
-            runCatching {
+            runCatchingSafe {
                 Process.setThreadPriority(profile.resolvedThreadPriority().androidThreadPriority)
             }
 
@@ -600,7 +602,7 @@ class VmSessionManager(
      * 2. Detaches `/dev/vda` [VirtioBlockDevice] from the active CPU core cleanly via native Kotlin engine.
      * 3. Promotes `/dev/vdb` [VirtioBlockDevice] `bootindex = 0` and rebuilds the FDT without `/dev/vda`.
      */
-    suspend fun ejectIsoAndSwitchPrimaryDisk(profileId: Long? = null): Result<VmProfile> = runCatching {
+    suspend fun ejectIsoAndSwitchPrimaryDisk(profileId: Long? = null): Result<VmProfile> = runCatchingSafe {
         val targetId = profileId ?: activeProfile?.id
             ?: throw IllegalStateException("Tidak ada profil VM untuk Eject ISO.")
         val updated = vmRepository.ejectIsoAndSwitchPrimaryDisk(targetId)
@@ -637,7 +639,7 @@ class VmSessionManager(
                 virtioBlockDevices = descriptors
             )
             activeDtbBytes = rebuiltDtb
-            val parsed = runCatching { FdtInspector.parse(rebuiltDtb) }.getOrNull()
+            val parsed = runCatchingSafe { FdtInspector.parse(rebuiltDtb) }.getOrNull()
 
             _state.update {
                 it.copy(
@@ -730,22 +732,22 @@ class VmSessionManager(
         }
     }
 
-    fun captureFramebufferBitmap(): Bitmap? = runCatching {
-        val core = cpuCore ?: return@runCatching null
+    fun captureFramebufferBitmap(): Bitmap? = runCatchingSafe {
+        val core = cpuCore ?: return@runCatchingSafe null
         val fb = _state.value.framebuffer
-        if (!fb.enabled) return@runCatching null
+        if (!fb.enabled) return@runCatchingSafe null
 
         val w = fb.width
         val h = fb.height
-        if (w <= 0 || h <= 0) return@runCatching null
+        if (w <= 0 || h <= 0) return@runCatchingSafe null
 
         // 64-bit math throughout: never overflow w*h or byte counts on Int (kotlin.Int overflow).
         val totalPixels = w.toLong() * h.toLong()
-        if (totalPixels <= 0L || totalPixels > Int.MAX_VALUE.toLong()) return@runCatching null
+        if (totalPixels <= 0L || totalPixels > Int.MAX_VALUE.toLong()) return@runCatchingSafe null
 
         // RGB565 = 2 bytes/pixel; reject if the byte count can't fit in a single Int array.
         val bytesNeeded = totalPixels * 2L
-        if (bytesNeeded <= 0L || bytesNeeded > Int.MAX_VALUE.toLong()) return@runCatching null
+        if (bytesNeeded <= 0L || bytesNeeded > Int.MAX_VALUE.toLong()) return@runCatchingSafe null
 
         // Framebuffer physical base is a full 32-bit address; a custom DTB may park it anywhere
         // in 32-bit space. Do NOT truncate it to Int. Keep it masked to 32-bit unsigned and
@@ -756,17 +758,17 @@ class VmSessionManager(
         val startOffsetLong = fbPhysAddrLong - ramBase
 
         // Framebuffer must start inside RAM and be 2-byte aligned (RGB565 pixel).
-        if (startOffsetLong < 0L || (startOffsetLong and 1L) != 0L) return@runCatching null
+        if (startOffsetLong < 0L || (startOffsetLong and 1L) != 0L) return@runCatchingSafe null
         // No offset/byte-count overflow: startOffset + bytesNeeded must not exceed RAM size.
-        if (startOffsetLong > ramSizeBytes) return@runCatching null
-        if (startOffsetLong + bytesNeeded > ramSizeBytes) return@runCatching null
+        if (startOffsetLong > ramSizeBytes) return@runCatchingSafe null
+        if (startOffsetLong + bytesNeeded > ramSizeBytes) return@runCatchingSafe null
 
         val totalPixelsInt = totalPixels.toInt()
         val argbPixels = try {
             IntArray(totalPixelsInt)
         } catch (_: OutOfMemoryError) {
             // Explicit OOM recovery; never a blanket `catch (Throwable)`.
-            return@runCatching null
+            return@runCatchingSafe null
         }
 
         val ram = core.ram
@@ -794,7 +796,7 @@ class VmSessionManager(
         val bitmap = try {
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         } catch (_: OutOfMemoryError) {
-            return@runCatching null
+            return@runCatchingSafe null
         }
         bitmap.setPixels(argbPixels, 0, w, 0, 0, w, h)
         bitmap
@@ -844,13 +846,13 @@ class VmSessionManager(
     private fun closeActiveDevicesOnce() {
         val blk = activeVirtioBlk
         activeVirtioBlk = null
-        blk?.let { runCatching { it.close() } }
+        blk?.let { runCatchingSafe { it.close() } }
         val targetBlk = activeVirtioTargetBlk
         activeVirtioTargetBlk = null
-        targetBlk?.let { runCatching { it.close() } }
+        targetBlk?.let { runCatchingSafe { it.close() } }
         val net = activeVirtioNet
         activeVirtioNet = null
-        net?.let { runCatching { it.reset() } }
+        net?.let { runCatchingSafe { it.reset() } }
     }
 
     private fun publishError(message: String, suggestedRamMb: Int?) {

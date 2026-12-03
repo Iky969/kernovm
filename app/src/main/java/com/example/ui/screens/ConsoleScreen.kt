@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.runCatchingSafe
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -586,7 +588,7 @@ private fun FramebufferCanvasArea(
 
     LaunchedEffect(isRunning) {
         while (isRunning) {
-            fbBitmap = runCatching { onCaptureBitmap() }.getOrNull() ?: fbBitmap
+            fbBitmap = runCatchingSafe { onCaptureBitmap() }.getOrNull() ?: fbBitmap
             kotlinx.coroutines.delay(66)
         }
         if (!isRunning) {

@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.runCatchingSafe
+
 import com.example.emulator.FdtInspector
 import com.example.emulator.Iso9660Inspector
 import com.example.emulator.Iso9660Metadata
@@ -428,7 +430,7 @@ object ArchitectureValidator {
         file: File,
         targetProfileArch: String
     ): ArchValidationResult {
-        return runCatching {
+        return runCatchingSafe {
             GZIPInputStream(BufferedInputStream(FileInputStream(file))).use { gzis ->
                 val headerBuf = ByteArray(512)
                 var inspectedEntries = 0

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.runCatchingSafe
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -496,7 +498,7 @@ fun UpdateNoticeDialog(
 }
 
 fun openBrowserUrl(context: Context, url: String) {
-    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val uri = runCatchingSafe { Uri.parse(url) }.getOrNull() ?: return
     val scheme = uri.scheme?.lowercase()
     if (scheme != "https") return   // only https; reject file:, content:, intent:, http, etc.
     // optional host allowlist: callers pass known URLs; require non-blank host
@@ -505,5 +507,5 @@ fun openBrowserUrl(context: Context, url: String) {
         addCategory(Intent.CATEGORY_BROWSABLE)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    runCatching { context.startActivity(intent) }  // don't crash
+    runCatchingSafe { context.startActivity(intent) }  // don't crash
 }

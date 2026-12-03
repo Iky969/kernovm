@@ -1,5 +1,7 @@
 package com.example.vm
 
+import com.example.runCatchingSafe
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -156,7 +158,7 @@ class VmForegroundService : Service() {
             private set
 
         fun startOrUpdate(context: Context, vmName: String, isPaused: Boolean) {
-            runCatching {
+            runCatchingSafe {
                 val intent = Intent(context, VmForegroundService::class.java).apply {
                     putExtra(EXTRA_VM_NAME, vmName)
                     putExtra(EXTRA_IS_PAUSED, isPaused)
@@ -169,7 +171,7 @@ class VmForegroundService : Service() {
 
         fun stop(context: Context) {
             if (!isRunning) return
-            runCatching {
+            runCatchingSafe {
                 context.stopService(Intent(context, VmForegroundService::class.java))
             }
             isRunning = false

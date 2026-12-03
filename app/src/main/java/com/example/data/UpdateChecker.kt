@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.runCatchingSafe
+
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,7 +38,7 @@ class UpdateChecker(
      * Returns [AppUpdateInfo] if a release was found, or null on error / empty releases.
      */
     suspend fun checkForUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingSafe {
             val request = Request.Builder()
                 .url(releasesApiUrl)
                 .header("Accept", "application/vnd.github+json")
@@ -64,7 +66,7 @@ class UpdateChecker(
         /** Fallback https page when a release `html_url` is missing or not https. */
         const val DEFAULT_RELEASES_HTML_URL = "https://github.com/Iky969/vm/releases"
 
-        val CURRENT_BUILD_NUMBER: Int = runCatching { BuildConfig.VERSION_CODE }.getOrDefault(1)
+        val CURRENT_BUILD_NUMBER: Int = runCatchingSafe { BuildConfig.VERSION_CODE }.getOrDefault(1)
 
         /**
          * K-10: Reads at most [maxBytes] bytes from [body] as a UTF-8 string.
@@ -122,7 +124,7 @@ class UpdateChecker(
             currentVersion: String = CURRENT_VERSION_NAME,
             currentBuild: Int = CURRENT_BUILD_NUMBER
         ): AppUpdateInfo? {
-            return runCatching {
+            return runCatchingSafe {
                 val releases = JSONArray(jsonString)
                 if (releases.length() == 0) return null
 

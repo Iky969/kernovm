@@ -69,10 +69,10 @@ class AboutAndUpdateDialogTest {
         assertTrue(UpdateChecker.CURRENT_BUILD_NUMBER >= 1)
         assertEquals("https://api.github.com/repos/Iky969/vm/releases", UpdateChecker.DEFAULT_RELEASES_URL)
 
-        // Verify required attributions
-        val expectedHeader = "KernoVM v${UpdateChecker.CURRENT_VERSION_NAME}, developed with Google AI Studio"
+        // Verify required attributions (no Google AI Studio scaffolding claim; K-9 honesty)
+        val expectedHeader = "KernoVM v${UpdateChecker.CURRENT_VERSION_NAME}"
         assertTrue(expectedHeader.contains("KernoVM v0.1.0"))
-        assertTrue(expectedHeader.contains("developed with Google AI Studio"))
+        assertFalse(expectedHeader.contains("Google AI Studio"))
 
         val expectedRepo = "https://github.com/Iky969/vm"
         val expectedAuthor = "Iky969"

@@ -480,7 +480,7 @@ fun VmEditorDialog(
                 // 2. CPU Threads Slider — unlocked
                 val threadAdvisory: Pair<String, Boolean>? = when {
                     selectedArch != VmProfile.ARCH_RISCV32 ->
-                        "Target RV64 aktif. Thread ekstra disiapkan untuk eksekusi I/O & perangkat virtual VirtIO dual-drive." to false
+                        "Label profil riscv64 kompatibel. Eksekusi core RV32IMA single-hart M-Mode No-MMU; thread ekstra untuk I/O & perangkat virtual VirtIO dual-drive." to false
                     else ->
                         "RV32IMA berjalan single-hart (1 core aktif). Thread ekstra disiapkan untuk eksekusi I/O & perangkat virtual." to false
                 }

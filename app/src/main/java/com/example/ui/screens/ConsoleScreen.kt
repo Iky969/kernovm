@@ -586,7 +586,7 @@ private fun FramebufferCanvasArea(
 
     LaunchedEffect(isRunning) {
         while (isRunning) {
-            fbBitmap = onCaptureBitmap()
+            fbBitmap = runCatching { onCaptureBitmap() }.getOrNull() ?: fbBitmap
             kotlinx.coroutines.delay(66)
         }
         if (!isRunning) {

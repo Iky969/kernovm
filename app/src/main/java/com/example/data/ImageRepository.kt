@@ -79,7 +79,45 @@ class ImageRepository(
         require(file.exists() && file.isFile) {
             "File image '${image.name}' tidak ditemukan di penyimpanan lokal."
         }
-        file.readBytes()
+        // Cap in-memory reads: kernel -> MAX_KERNEL_BYTES, DTB -> MAX_DTB_BYTES, others -> absolute max.
+        val maxBytes = when (image.resolvedKind()) {
+            ImageKind.DEVICE_TREE -> MAX_DTB_BYTES
+            ImageKind.KERNEL_IMAGE -> MAX_KERNEL_BYTES
+            else -> MAX_READ_IMAGE_BYTES
+        }
+        readAtMost(file, maxBytes)
+    }
+
+    /**
+     * Reads [file] fully into memory but never more than [maxBytes]; streams via a
+     * ByteArrayOutputStream up to `maxBytes + 1` and throws if the file exceeds the cap.
+     * Verifies `file.length() <= maxBytes` up front, then re-checks while streaming (TOCTOU-safe).
+     */
+    fun readAtMost(file: File, maxBytes: Long): ByteArray {
+        require(maxBytes >= 0L) { "maxBytes tidak boleh negatif." }
+        val length = file.length()
+        require(length >= 0L) { "Ukuran file tidak diketahui: ${file.path}" }
+        require(length <= maxBytes) {
+            "File terlalu besar untuk dibaca ke memori (${formatMb(length)} > ${formatMb(maxBytes)})."
+        }
+        val initialCapacity = minOf(length, maxBytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val out = java.io.ByteArrayOutputStream(minOf(initialCapacity, 64 * 1024))
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    throw IllegalArgumentException(
+                        "File melebihi batas baca maksimum (${formatMb(maxBytes)})."
+                    )
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
     }
 
     /**
@@ -291,11 +329,15 @@ class ImageRepository(
                 "URL unduhan tidak boleh kosong."
             }
             for (candidate in candidateUrls) {
-                require(candidate.startsWith("https://") || candidate.startsWith("http://")) {
-                    "URL harus diawali https:// atau http:// ($candidate)"
+                require(candidate.startsWith("https://")) {
+                    "URL harus diawali https:// ($candidate)"
                 }
             }
 
+            // NOTE: `expectedSha256` is optional for backward compatibility with custom URLs,
+            // but it is STRONGLY RECOMMENDED. When provided it is enforced strictly against the
+            // streamed bytes (and, for ZIPs, against the extracted binary); without it, integrity
+            // rests only on TLS. Catalog (store) downloads keep their own enforced sha256.
             val normalizedExpectedSha = expectedSha256
                 ?.trim()
                 ?.lowercase(Locale.US)
@@ -495,8 +537,8 @@ class ImageRepository(
                 "URL unduhan katalog '${item.name}' tidak boleh kosong."
             }
             for (candidate in candidateUrls) {
-                require(candidate.startsWith("https://") || candidate.startsWith("http://")) {
-                    "URL harus diawali https:// atau http:// ($candidate)"
+                require(candidate.startsWith("https://")) {
+                    "URL harus diawali https:// ($candidate)"
                 }
             }
 
@@ -704,10 +746,27 @@ class ImageRepository(
 
     suspend fun deleteImage(image: LocalImage) = withContext(Dispatchers.IO) {
         if (image.id == DiagnosticMonitorRom.BUILTIN_IMAGE_ID) return@withContext
-        if (image.localPath.isNotBlank()) {
-            File(image.localPath).delete()
-        }
+        safeDeleteOwnedFile(image.localPath)
         imageDao.deleteById(image.id)
+    }
+
+    /**
+     * Deletes [localPath] ONLY if it is an app-owned file: its canonical path must be inside one of
+     * the app's private storage roots (context.filesDir e.g. images/dtbs/isos/disks/vms, context.cacheDir,
+     * or external files dir). Anything outside those roots (e.g. a crafted DB `localPath` like
+     * `/sdcard/...`, `/data/...`, or a symlink escaping the sandbox) is NOT deleted; the caller still
+     * removes the DB row. Canonicalization defeats `..` traversal and symlink escapes.
+     */
+    private fun safeDeleteOwnedFile(localPath: String) {
+        if (localPath.isBlank()) return
+        val f = File(localPath)
+        val canonical = runCatching { f.canonicalFile }.getOrNull() ?: return
+        val roots = listOf(context.filesDir, context.cacheDir, context.getExternalFilesDir(null))
+            .filterNotNull()
+            .mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+        if (roots.any { canonical.path == it.path || canonical.path.startsWith(it.path + File.separator) }) {
+            runCatching { if (canonical.isFile) canonical.delete() }
+        }
     }
 
     private fun extractKernelFromZip(
@@ -875,16 +934,18 @@ class ImageRepository(
                 java.io.RandomAccessFile(file, "rw").use { raf ->
                     raf.setLength(sizeBytes)
                 }
-                val digest = MessageDigest.getInstance("SHA-256")
-                    .digest("$safeFileName:$sizeBytes".toByteArray())
-                    .joinToString("") { "%02x".format(it) }
+                // NOTE: a newly created zero-filled (sparse) disk has no meaningful content hash yet.
+                // We do NOT fabricate a fake SHA-256 (e.g. hashing the filename). Honest marker:
+                // integrity is "n/a" until the disk is written and re-hashed. The file itself is a
+                // huge sparse file; computing a real SHA-256 of gigabytes of zeros is unnecessary.
+                val sha256Marker = "n/a"
                 val entity = LocalImage(
                     name = cleanName,
                     kind = ImageKind.DISK_IMAGE.name,
                     sourceType = ImageSourceType.SAF_IMPORT.name,
                     localPath = file.absolutePath,
                     sizeBytes = sizeBytes,
-                    sha256 = digest,
+                    sha256 = sha256Marker,
                     sourceUrl = "local://virtual-disk",
                     architectureTag = "${LocalImage.ARCH_RISCV64} · Raw Disk RW (${sizeBytes / 512L} sektor)"
                 )
@@ -917,6 +978,10 @@ class ImageRepository(
         maxAllowedBytes: Long,
         onProgress: (TransferProgress) -> Unit
     ): StreamDownloadResult {
+        // Streaming downloads require HTTPS; never fetch over cleartext HTTP.
+        require(request.url.scheme.equals("https", ignoreCase = true)) {
+            "URL harus diawali https:// (${request.url})"
+        }
         val downloadDigest = MessageDigest.getInstance("SHA-256")
         val headerSample = ByteArray(512)
         var headerFilled = 0
@@ -925,6 +990,11 @@ class ImageRepository(
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("HTTP ${response.code} ${response.message.ifBlank { "" }}".trim())
+            }
+            // Re-validate the redirect target scheme: every hop (and the final URL) must remain HTTPS.
+            // `.followSslRedirects(false)` already blocks downgrades; this is defense in depth.
+            require(response.request.url.scheme.equals("https", ignoreCase = true)) {
+                "Redirect target harus diawali https:// (${response.request.url})"
             }
             val contentType = response.header("Content-Type")?.lowercase(Locale.US).orEmpty()
             if (contentType.contains("text/html") || contentType.contains("application/json")) {
@@ -978,6 +1048,7 @@ class ImageRepository(
     companion object {
         const val MAX_DTB_BYTES = 4L * 1024L * 1024L       // 4 MB cap for DTB
         const val MAX_KERNEL_BYTES = 64L * 1024L * 1024L   // 64 MB cap for kernel image
+        const val MAX_READ_IMAGE_BYTES = 4096L * 1024L * 1024L // absolute safe cap for in-memory reads (readImageBytes)
         const val MAX_ISO_BYTES = 4096L * 1024L * 1024L    // 4096 MB (4 GB) cap for ISO/disk (streamed via RandomAccessFile, 0 heap)
 
         fun validateImportedBinaryContent(headerSample: ByteArray, kind: ImageKind) {
@@ -1063,6 +1134,8 @@ class ImageRepository(
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
+            // Do NOT follow HTTPS -> HTTP downgrade redirects; a redirect must not weaken transport security.
+            .followSslRedirects(false)
             .build()
     }
 }

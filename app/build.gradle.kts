@@ -1,10 +1,7 @@
-import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
-
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.google.services)
 }
 
 android {
@@ -30,68 +27,42 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  // Do not remove or modify these signingConfigs. They are necessary for building, installing,
-  // and updating Android apps in AI Studio.
+  // Release signing keystore is NEVER committed to the repo.
+  // Provide it externally via KEYSTORE_PATH (+ STORE_PASSWORD / KEY_PASSWORD, optional KEY_ALIAS).
+  val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+  val releaseKeystoreFile = releaseKeystorePath?.let { file(it) }?.takeIf { it.exists() }
+
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD") ?: "android"
+      storePassword = System.getenv("STORE_PASSWORD")
       keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: "android"
-    }
-    create("debugConfig") {
-      val debugKey = file("${rootDir}/debug.keystore")
-      if (!debugKey.exists()) {
-        try {
-          val pb = ProcessBuilder(
-            "keytool", "-genkeypair",
-            "-alias", "androiddebugkey",
-            "-keypass", "android",
-            "-keystore", debugKey.absolutePath,
-            "-storepass", "android",
-            "-dname", "CN=Android Debug,O=Android,C=US",
-            "-keyalg", "RSA",
-            "-keysize", "2048",
-            "-validity", "10000"
-          )
-          pb.redirectErrorStream(true).start().waitFor()
-        } catch (_: Exception) {
-          // Ignore keytool execution failure; fallback logic handles missing file
-        }
+      keyPassword = System.getenv("KEY_PASSWORD")
+      // Only set storeFile when KEYSTORE_PATH is provided and the file exists;
+      // never fall back to a keystore committed in the repo. No default passwords.
+      if (releaseKeystoreFile != null) {
+        storeFile = releaseKeystoreFile
       }
-      if (debugKey.exists()) {
-        storeFile = debugKey
-      } else {
-        val userKey = File(System.getProperty("user.home"), ".android/debug.keystore")
-        if (userKey.exists()) {
-          storeFile = userKey
-        }
-      }
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
     }
+    // No custom debugConfig: debug builds use Android's default debug keystore
+    // (~/.android/debug.keystore) via signingConfigs.getByName("debug").
   }
 
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      // K-11: shrink + obfuscate release builds. Keep rules ship in app/proguard-rules.pro
+      // (applied below); Room and Compose need keep rules there for reflection/generated code.
+      isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      // Only assign release signing when a keystore is explicitly provided via KEYSTORE_PATH
+      // and exists; otherwise leave unsigned (null) rather than silently using a committed key.
+      if (releaseKeystoreFile != null) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
     debug {
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      val customDebug = signingConfigs.getByName("debugConfig")
-      signingConfig = if (customDebug.storeFile?.exists() == true) {
-        customDebug
-      } else {
-        signingConfigs.getByName("debug")
-      }
+      // Android default debug keystore (~/.android/debug.keystore); no committed/generated custom key.
+      signingConfig = signingConfigs.getByName("debug")
     }
   }
   compileOptions {
@@ -109,7 +80,10 @@ android {
   }
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+// K-5: export Room schemas; app/schemas is intentionally committed (NOT gitignored).
+ksp {
+  arg("room.schemaLocation", "${projectDir}/schemas")
+}
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))

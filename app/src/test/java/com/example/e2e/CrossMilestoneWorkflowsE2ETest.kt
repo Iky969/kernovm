@@ -322,7 +322,7 @@ class CrossMilestoneWorkflowsE2ETest {
         openHelper.writableDatabase.close()
 
         val upgraded = Room.databaseBuilder(context, KernoDatabase::class.java, dbName)
-            .addMigrations(KernoDatabase.MIGRATION_3_4)
+            .addMigrations(KernoDatabase.MIGRATION_3_4, KernoDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
 

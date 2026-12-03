@@ -77,7 +77,7 @@ class VirtioBlockAndIsoTest {
             virtioBlockDevices = listOf(vdaIso, vdbDisk)
         )
         val parsedDual = FdtInspector.parse(dualDtb)
-        assertEquals("rv64ima", parsedDual.targetArchitectureIsa)
+        assertEquals("rv32ima", parsedDual.targetArchitectureIsa)
         assertEquals(listOf("vdb" to 0, "vda" to 1), parsedDual.bootIndices)
         assertEquals(listOf("/soc/virtio_mmio@10003000", "/soc/virtio_mmio@10001000"), parsedDual.virtioBlockNodes.map { it.path })
 

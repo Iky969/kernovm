@@ -828,8 +828,8 @@ class M3DataFilterCatalogEjectE2ETest {
         awaitVmStatus(VmStatus.RUNNING)
 
         val parsed = FdtInspector.parse(requireNotNull(sessionManager.activeDtbBytes))
-        assertEquals("rv64ima", parsed.targetArchitectureIsa)
-        assertEquals("KernoVM RV64", parsed.modelName)
+        assertEquals("rv32ima", parsed.targetArchitectureIsa)
+        assertEquals("KernoVM RV32IMA M-Mode No-MMU", parsed.modelName)
         assertEquals(listOf("vda" to 0, "vdb" to 1), parsed.bootIndices)
     }
 
@@ -934,7 +934,7 @@ class M3DataFilterCatalogEjectE2ETest {
         assertFalse(consoleLog.contains("qemu", ignoreCase = true))
 
         val parsed = FdtInspector.parse(requireNotNull(sessionManager.activeDtbBytes))
-        assertEquals("KernoVM RV64", parsed.modelName)
+        assertEquals("KernoVM RV32IMA M-Mode No-MMU", parsed.modelName)
     }
 
     @Test

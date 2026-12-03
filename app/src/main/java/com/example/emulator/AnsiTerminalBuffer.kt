@@ -529,8 +529,8 @@ class AnsiTerminalBuffer(
             paramStr.split(';').map { it.toIntOrNull() ?: 0 }
         }
         fun p(index: Int, defaultVal: Int): Int {
-            val v = params.getOrNull(index) ?: 0
-            return if (v == 0) defaultVal else v
+            val raw = params.getOrNull(index) ?: 0
+            return if (raw == 0) defaultVal else raw.coerceIn(0, MAX_CSI_PARAM)
         }
 
         if (isPrivate) {
@@ -556,15 +556,15 @@ class AnsiTerminalBuffer(
                 pendingWrap = false
             }
             'B' -> { // CUD
-                cursorRow = (cursorRow + p(0, 1)).coerceAtMost(scrollBottom)
+                cursorRow = (cursorRow + p(0, 1)).coerceAtMost(scrollBottom).coerceAtLeast(scrollTop)
                 pendingWrap = false
             }
             'C' -> { // CUF
-                cursorCol = (cursorCol + p(0, 1)).coerceAtMost(cols - 1)
+                cursorCol = (cursorCol + p(0, 1)).coerceIn(0, cols - 1)
                 pendingWrap = false
             }
             'D' -> { // CUB
-                cursorCol = (cursorCol - p(0, 1)).coerceAtLeast(0)
+                cursorCol = (cursorCol - p(0, 1)).coerceIn(0, cols - 1)
                 pendingWrap = false
             }
             'G' -> { // CHA
@@ -605,7 +605,7 @@ class AnsiTerminalBuffer(
                 pendingWrap = false
             }
             '@' -> { // ICH insert blank characters
-                val count = p(0, 1).coerceAtMost(cols - cursorCol)
+                val count = p(0, 1).coerceIn(0, cols - cursorCol)
                 val row = activeScreen[cursorRow]
                 for (c in (cols - 1) downTo (cursorCol + count)) {
                     row[c].copyFrom(row[c - count])
@@ -613,7 +613,7 @@ class AnsiTerminalBuffer(
                 clearRange(cursorRow, cursorCol, cursorCol + count)
             }
             'P' -> { // DCH delete characters
-                val count = p(0, 1).coerceAtMost(cols - cursorCol)
+                val count = p(0, 1).coerceIn(0, cols - cursorCol)
                 val row = activeScreen[cursorRow]
                 for (c in cursorCol until (cols - count)) {
                     row[c].copyFrom(row[c + count])
@@ -622,7 +622,7 @@ class AnsiTerminalBuffer(
             }
             'L' -> { // IL insert lines
                 if (cursorRow in scrollTop..scrollBottom) {
-                    val count = p(0, 1).coerceAtMost(scrollBottom - cursorRow + 1)
+                    val count = p(0, 1).coerceIn(0, scrollBottom - cursorRow + 1)
                     for (r in scrollBottom downTo (cursorRow + count)) {
                         activeScreen[r] = activeScreen[r - count]
                     }
@@ -633,7 +633,7 @@ class AnsiTerminalBuffer(
             }
             'M' -> { // DL delete lines
                 if (cursorRow in scrollTop..scrollBottom) {
-                    val count = p(0, 1).coerceAtMost(scrollBottom - cursorRow + 1)
+                    val count = p(0, 1).coerceIn(0, scrollBottom - cursorRow + 1)
                     for (r in cursorRow..(scrollBottom - count)) {
                         activeScreen[r] = activeScreen[r + count]
                     }
@@ -653,8 +653,8 @@ class AnsiTerminalBuffer(
                     pendingWrap = false
                 }
             }
-            'S' -> scrollUp(p(0, 1))
-            'T' -> scrollDown(p(0, 1))
+            'S' -> scrollUp(p(0, 1).coerceIn(1, rows))
+            'T' -> scrollDown(p(0, 1).coerceIn(1, rows))
             'm' -> applySgr(if (params.isEmpty()) listOf(0) else params)
             's' -> {
                 savedCursorRow = cursorRow
@@ -764,7 +764,8 @@ class AnsiTerminalBuffer(
     }
 
     private fun scrollUp(lines: Int) {
-        val count = lines.coerceAtLeast(1)
+        val regionHeight = (scrollBottom - scrollTop + 1).coerceAtLeast(1)
+        val count = lines.coerceIn(1, regionHeight)
         repeat(count) {
             if (!usingAltScreen && scrollTop == 0 && scrollBottom == rows - 1) {
                 val topRow = activeScreen[0]
@@ -781,7 +782,8 @@ class AnsiTerminalBuffer(
     }
 
     private fun scrollDown(lines: Int) {
-        val count = lines.coerceAtLeast(1)
+        val regionHeight = (scrollBottom - scrollTop + 1).coerceAtLeast(1)
+        val count = lines.coerceIn(1, regionHeight)
         repeat(count) {
             for (r in scrollBottom downTo (scrollTop + 1)) {
                 activeScreen[r] = activeScreen[r - 1]
@@ -824,6 +826,9 @@ class AnsiTerminalBuffer(
         const val STYLE_DIM = 1 shl 1
         const val STYLE_UNDERLINE = 1 shl 2
         const val STYLE_REVERSE = 1 shl 3
+
+        // Sane upper bound for any CSI numeric parameter to prevent overflow / DoS
+        const val MAX_CSI_PARAM = 1_000_000
 
         // Restrained, desaturated low-chroma ANSI 16 palette (no harsh neon)
         val MUTED_ANSI_16 = intArrayOf(

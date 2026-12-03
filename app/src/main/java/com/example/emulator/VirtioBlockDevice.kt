@@ -356,6 +356,8 @@ class VirtioBlockDevice(
     }
 
     private fun processQueue(bus: GuestMemoryBus) {
+        // §5.14 close race: skip entirely once detached/closed.
+        if (isDetached) return
         val descBase = combineAddress64(queueDescLow, queueDescHigh)
         val availBase = combineAddress64(queueAvailLow, queueAvailHigh)
         val usedBase = combineAddress64(queueUsedLow, queueUsedHigh)
@@ -398,12 +400,19 @@ class VirtioBlockDevice(
         val reqType = bus.readPhysicalWord(hdrAddr)
         val sectorLo = bus.readPhysicalWord(hdrAddr + 8L).toLong() and 0xFFFFFFFFL
         val sectorHi = bus.readPhysicalWord(hdrAddr + 12L).toLong() and 0xFFFFFFFFL
-        var byteOffset = ((sectorHi shl 32) or sectorLo) * 512L
+
+        // §5.3 bounds overflow: reconstruct full u64 sector. Reject when sector < 0L
+        // (unsigned value > Long.MAX_VALUE) or sector > Long.MAX_VALUE/512 (byteOffset = sector*512
+        // would overflow signed Long). Saturate byteOffset to Long.MAX_VALUE so downstream
+        // overflow-safe bounds checks reject; flag request IOERR and skip.
+        val sector = (sectorHi shl 32) or sectorLo
+        val sectorOutOfRange = sector < 0L || sector > (Long.MAX_VALUE / 512L)
+        var byteOffset = if (sectorOutOfRange) Long.MAX_VALUE else sector * 512L
 
         if ((hdrFlags and VIRTQ_DESC_F_NEXT) == 0) return 0
 
         var curIdx = next1
-        var statusCode = VIRTIO_BLK_S_OK
+        var statusCode = if (sectorOutOfRange) VIRTIO_BLK_S_IOERR else VIRTIO_BLK_S_OK
         var totalWrittenToGuest = 0
 
         var guard = 0
@@ -433,38 +442,57 @@ class VirtioBlockDevice(
                         if (byteOffset < 0L) {
                             statusCode = VIRTIO_BLK_S_IOERR
                         } else {
+                            // Zero-filled buffer; bytes beyond toRead (past end) remain zero.
                             val data = ByteArray(bufLen)
-                            if (byteOffset < sizeBytes) {
-                                val toRead = minOf(bufLen.toLong(), sizeBytes - byteOffset).toInt()
-                                synchronized(raf) {
-                                    raf.seek(byteOffset)
-                                    raf.readFully(data, 0, toRead)
+                            try {
+                                if (byteOffset < sizeBytes) {
+                                    // sizeBytes - byteOffset safe: byteOffset in [0, sizeBytes)
+                                    val toRead = minOf(bufLen.toLong(), sizeBytes - byteOffset).toInt()
+                                    synchronized(raf) {
+                                        raf.seek(byteOffset)
+                                        raf.readFully(data, 0, toRead)
+                                    }
                                 }
+                                for (i in 0 until bufLen) {
+                                    bus.writePhysicalByte(bufAddr + i.toLong(), data[i].toInt() and 0xFF)
+                                }
+                                byteOffset += bufLen.toLong() // advance only on success
+                                totalWrittenToGuest += bufLen
+                            } catch (e: java.io.EOFException) {
+                                statusCode = VIRTIO_BLK_S_IOERR // EOF not propagated
+                            } catch (e: java.io.IOException) {
+                                statusCode = VIRTIO_BLK_S_IOERR // IOException not propagated
                             }
-                            for (i in 0 until bufLen) {
-                                bus.writePhysicalByte(bufAddr + i.toLong(), data[i].toInt() and 0xFF)
-                            }
-                            byteOffset += bufLen.toLong()
-                            totalWrittenToGuest += bufLen
                         }
                     }
                     VIRTIO_BLK_T_OUT -> {
-                        if (readOnly || byteOffset < 0L || (byteOffset + bufLen > sizeBytes)) {
+                        // §5.3 overflow-safe bounds check: byteOffset in [0, Long.MAX_VALUE], so
+                        // sizeBytes - byteOffset cannot overflow; bufLen clamped to 0..MAX_BUFFER_BYTES.
+                        // Safe form of byteOffset + bufLen <= sizeBytes. Only write when check passes.
+                        if (readOnly || byteOffset < 0L || bufLen.toLong() > sizeBytes - byteOffset) {
                             statusCode = VIRTIO_BLK_S_IOERR
                         } else {
-                            val data = ByteArray(bufLen) { i ->
-                                bus.readPhysicalByte(bufAddr + i.toLong()).toByte()
+                            try {
+                                val data = ByteArray(bufLen) { i ->
+                                    bus.readPhysicalByte(bufAddr + i.toLong()).toByte()
+                                }
+                                synchronized(raf) {
+                                    raf.seek(byteOffset)
+                                    raf.write(data)
+                                }
+                                byteOffset += bufLen.toLong() // advance only on success
+                            } catch (e: java.io.IOException) {
+                                statusCode = VIRTIO_BLK_S_IOERR // IOException not propagated
                             }
-                            synchronized(raf) {
-                                raf.seek(byteOffset)
-                                raf.write(data)
-                            }
-                            byteOffset += bufLen.toLong()
                         }
                     }
                     VIRTIO_BLK_T_FLUSH -> {
                         if (!readOnly) {
-                            synchronized(raf) { raf.fd.sync() }
+                            try {
+                                synchronized(raf) { raf.fd.sync() }
+                            } catch (e: java.io.IOException) {
+                                statusCode = VIRTIO_BLK_S_IOERR // IOException not propagated
+                            }
                         }
                     }
                     else -> statusCode = VIRTIO_BLK_S_UNSUPP

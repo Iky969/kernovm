@@ -12,11 +12,16 @@ enum class FdtTargetArch(
     val isaString: String,
     val mmuType: String
 ) {
+    /**
+     * Retained constant name for source compatibility; emits RV32 hardware truth.
+     * The CPU is RV32IMA + Zicsr + Zifencei, M-Mode, no MMU — not RV64 + Sv39.
+     * `compatibleRoot`, `model`, `isaString`, and `mmuType` all reflect RV32.
+     */
     RISCV64(
-        compatibleRoot = "kernovm,rv64",
-        model = "KernoVM RV64",
-        isaString = "rv64ima",
-        mmuType = "riscv,sv39"
+        compatibleRoot = "kernovm,rv32ima",
+        model = "KernoVM RV32IMA M-Mode No-MMU",
+        isaString = "rv32ima",
+        mmuType = "riscv,none"
     ),
     RISCV32(
         compatibleRoot = "kernovm,rv32ima",
@@ -51,7 +56,7 @@ data class VirtioBlockFdtDescriptor(
 
 /**
  * Generates a spec-compliant Flattened Device Tree (FDT v17, magic 0xD00DFEED)
- * for KernoVM's RISC-V virtual hardware map (defaults to RV64 profile target):
+ * for KernoVM's RISC-V virtual hardware map (RV32IMA + Zicsr + Zifencei M-Mode No-MMU profile):
  * - /cpus/cpu@0 (`riscv,isa`, `mmu-type`)
  * - /memory@80000000 (configurable RAM size)
  * - /chosen (bootargs = "console=ttyS0 earlycon=uart8250,mmio,0x10000000")
@@ -183,7 +188,7 @@ object DeviceTreeBuilder {
         beginNode("")
         propU32("#address-cells", 1)
         propU32("#size-cells", 1)
-        val minimalTag = if (targetArch == FdtTargetArch.RISCV32) "riscv-minimal-nommu" else "riscv-minimal"
+        val minimalTag = "riscv-minimal-nommu"
         propString("compatible", minimalTag, targetArch.compatibleRoot)
         propString("model", targetArch.model)
 

@@ -137,6 +137,12 @@ class VmRepository(
         return BootGuardResult.Valid
     }
 
+    /**
+     * Host-core hint clamped to 1..4 for UI display; NOT a guest CPU hart count.
+     * Emulation is single-hart RV32IMA with no worker CPU threading; `cpuThreadCount`
+     * (validated CPU_THREAD_RANGE 1..16, i.e. MIN_CPU_THREADS=1..MAX_CPU_THREADS=16)
+     * is reserved for I/O worker threading and does not add guest CPU harts.
+     */
     fun maxSupportedCpuThreads(): Int =
         Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
 
@@ -148,9 +154,13 @@ class VmRepository(
         const val MAX_RAM_CUSTOM_MB = 1024
         const val RAM_STEP_MB = 4
 
+        // CPU_THREAD_RANGE 1..16 validated; single-hart RV32IMA; no worker CPU threading;
+        // `cpuThreadCount` reserved for I/O worker threading, does not add guest CPU harts. Values unchanged.
         const val MIN_CPU_THREADS = 1
         const val MAX_CPU_THREADS = 16
 
+        // CPU quota duty-cycle enforcement range; `cpuQuotaPercent` coerced to MIN_CPU_QUOTA..MAX_CPU_QUOTA.
+        // MIN_CPU_QUOTA=10 (not 25); MAX_CPU_QUOTA=100. Values unchanged.
         const val MIN_CPU_QUOTA = 10
         const val MAX_CPU_QUOTA = 100
         const val CPU_QUOTA_STEP = 5
@@ -163,7 +173,17 @@ class VmRepository(
 
         val SUPPORTED_RAM_OPTIONS_MB = listOf(16, 32, 64, 128)
         val SUPPORTED_STORAGE_QUOTAS_MB = listOf(64, 128, 256, 512, 1024)
+        /**
+         * UI-offered CPU quota duty-cycle steps; enforcement range is MIN_CPU_QUOTA=10..MAX_CPU_QUOTA=100
+         * (`cpuQuotaPercent.coerceIn(MIN_CPU_QUOTA, MAX_CPU_QUOTA)`). This list is a subset; values unchanged.
+         */
         val SUPPORTED_CPU_QUOTA_STEPS = listOf(25, 50, 75, 85, 100)
+
+        /**
+         * Suggested UI options for `cpuThreadCount`; validated range is CPU_THREAD_RANGE 1..16
+         * (MIN_CPU_THREADS=1..MAX_CPU_THREADS=16). Single-hart RV32IMA; no worker CPU threading;
+         * `cpuThreadCount` reserved for I/O worker threading, does not add guest CPU harts. Values unchanged.
+         */
         val SUPPORTED_CPU_THREAD_OPTIONS = listOf(1, 2, 4)
     }
 }

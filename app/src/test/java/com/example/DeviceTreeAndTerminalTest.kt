@@ -64,9 +64,9 @@ class DeviceTreeAndTerminalTest {
         // Default targetArch builds RV64 FDT
         val rv64Dtb = DeviceTreeBuilder.build(ramSizeBytes = ramSize)
         val parsedRv64 = FdtInspector.parse(rv64Dtb)
-        assertEquals("rv64ima", parsedRv64.targetArchitectureIsa)
-        assertEquals("KernoVM RV64", parsedRv64.modelName)
-        assertEquals("riscv,sv39", parsedRv64.nodes["/cpus/cpu@0"]?.stringProp("mmu-type"))
+        assertEquals("rv32ima", parsedRv64.targetArchitectureIsa)
+        assertEquals("KernoVM RV32IMA M-Mode No-MMU", parsedRv64.modelName)
+        assertEquals("riscv,none", parsedRv64.nodes["/cpus/cpu@0"]?.stringProp("mmu-type"))
 
         // Verify /soc/serial@10000000 is ns16550a polling (NO PLIC interrupts property)
         val serialNode = parsed.nodes["/soc/serial@10000000"]

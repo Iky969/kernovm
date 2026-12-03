@@ -63,7 +63,8 @@ import com.example.ui.theme.TerminalTextSecondary
 val UpdateButtonBlue = Color(0xFF0D6EFD)
 
 /**
- * About Dialog displaying application credentials, Google AI Studio attribution,
+ * About Dialog displaying application credentials and an honest app description
+ * (KernoVM is an Android RISC-V RV32IMA Linux emulator requiring no root),
  * open source software licenses (KernoVM, mini-rv32ima, fonts),
  * and links to repository & author.
  */
@@ -98,7 +99,7 @@ fun AboutDialog(
                     .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header: KernoVM v0.1.0, developed with Google AI Studio
+                // Header: KernoVM version + honest app description
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -128,7 +129,7 @@ fun AboutDialog(
                             color = TerminalTextPrimary
                         )
                         Text(
-                            text = "developed with Google AI Studio",
+                            text = "Emulator Linux RISC-V (RV32IMA M-Mode No-MMU) untuk Android tanpa root.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TerminalSlatePrimary,
                             fontWeight = FontWeight.Medium
@@ -495,11 +496,14 @@ fun UpdateNoticeDialog(
 }
 
 fun openBrowserUrl(context: Context, url: String) {
-    runCatching {
-        val uri = Uri.parse(url)
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "https") return   // only https; reject file:, content:, intent:, http, etc.
+    // optional host allowlist: callers pass known URLs; require non-blank host
+    if (uri.host.isNullOrBlank()) return
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    runCatching { context.startActivity(intent) }  // don't crash
 }

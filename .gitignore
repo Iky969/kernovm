@@ -15,8 +15,21 @@
 .cxx
 local.properties
 .env
-# Allow persistent signing keystores for consistent CI APK release signatures
-!my-upload-key.jks
-!debug.keystore
+# Keystores / signing material must never be committed (K-1).
+# Release keystore is provided externally via KEYSTORE_PATH; see docs/RELEASE_SIGNING.md.
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.keys
+my-upload-key.jks
+debug.keystore
+upload-keystore.jks
+release.keystore
+keystore.jks
+keystore.properties
+key.properties
+# NOTE: Room schema exports under app/schemas are intentionally tracked (not ignored).
 /dist
 

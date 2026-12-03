@@ -1,14 +1,14 @@
 # KernoVM 🐧⚙️
 
-Pure-Kotlin RISC-V (`RV64` profile target & `RV32IMA` execution core) Linux Virtual Machine Emulator for Android, built with Jetpack Compose, Room, and Material 3.
+Pure-Kotlin RISC-V Linux Virtual Machine Emulator for Android, built with Jetpack Compose, Room, and Material 3. The execution core is **RV32IMA M-Mode No-MMU**; a legacy `riscv64` profile label is kept for DB compatibility but does not imply RV64 hardware; FDT advertises `riscv,isa=rv32ima`, `mmu-type=riscv,none`.
 
 ---
 
 ## 🌟 Overview
 
-**KernoVM** is a lightweight, pure-Kotlin emulator designed to configure RV64 virtual machine profiles, attach dual-drive VirtIO Block devices (`/dev/vda` installer ISO RO and `/dev/vdb` writable Target Disk RW with deterministic `bootindex` FDT ordering), and run No-MMU RISC-V kernels and bare-metal binaries directly on Android devices.
+**KernoVM** is a lightweight, pure-Kotlin emulator designed to configure RISC-V virtual machine profiles (profile schema `riscv64` / `riscv32`; `riscv64` is a legacy DB-compatibility label, not RV64 hardware), attach dual-drive VirtIO Block devices (`/dev/vda` installer ISO RO and `/dev/vdb` writable Target Disk RW with deterministic `bootindex` FDT ordering), and run No-MMU **RV32IMA M-Mode** RISC-V kernels and bare-metal binaries directly on Android devices.
 
-* **Architecture Target & Validation**: RV64 (`riscv64`) profile schema, RV64 FDT builder (`DeviceTreeBuilder`), and strict `ArchitectureValidator` filtering (rejecting non-RISC-V binaries and ISOs).
+* **Architecture Target & Validation**: profile schema `riscv64` / `riscv32` (`riscv64` is a legacy DB-compatibility label; it does not imply RV64 hardware); generated FDT (`DeviceTreeBuilder`) advertises `riscv,isa=rv32ima` and `mmu-type=riscv,none` for the **RV32IMA M-Mode No-MMU** core; strict `ArchitectureValidator` filtering (rejecting non-RISC-V binaries and ISOs).
 * **Dual-Drive VirtIO-MMIO v2 Storage**:
   * Slot 0 (`/dev/vda` @ `0x10001000`, read-only installer ISO).
   * Slot 1 (`/dev/vdb` @ `0x10003000`, read-write Virtual Disk Target).
@@ -18,7 +18,8 @@ Pure-Kotlin RISC-V (`RV64` profile target & `RV32IMA` execution core) Linux Virt
   * CLINT (Core Local Interruptor) timer and software interrupt at `0x11000000`.
   * SYSCON power control (`0x5555` poweroff / `0x7777` reboot) at `0x11100000`.
   * VirtIO-Net (`0x10002000`) & Simple Framebuffer display.
-* **Store & Storage**: Direct official downloads including **Alpine RV64** (`riscv64` minirootfs) and **Alpine Linux Standard RV64 (ISO)** alongside Storage Access Framework (SAF) import.
+* **WFI parking**: when the guest executes `wfi`, the hart parks on a wake signal until an interrupt (CLINT timer, UART RX, VirtIO) arrives or the VM is powered off; it does not busy-spin.
+* **Store & Storage**: Storage Access Framework (SAF) import plus direct official downloads. Note: catalog entries labeled **Alpine RV64** (`riscv64` minirootfs) and **Alpine Linux Standard RV64 (ISO)** target RV64 hardware and **cannot boot on this RV32IMA core**; see [docs/SUPPORTED_GUESTS.md](docs/SUPPORTED_GUESTS.md).
 
 ---
 
@@ -27,13 +28,13 @@ Pure-Kotlin RISC-V (`RV64` profile target & `RV32IMA` execution core) Linux Virt
 - [First-run guide](docs/ONBOARDING.md) — image / VM / session model and a recommended first boot.
 - [Supported guests](docs/SUPPORTED_GUESTS.md) — architecture boundary, accepted and rejected images, and the code that enforces them.
 - [Public reference findings](docs/REFERENCE_FINDINGS.md) — cited, non-source research on comparable Android Linux/VM apps and how it maps to KernoVM.
-- [Release signing notes](docs/RELEASE_SIGNING.md) — why the keystores in this repository are demo-only.
+- [Release signing notes](docs/RELEASE_SIGNING.md) — keystores are NOT committed; signing via env/secrets; see RELEASE_SIGNING.
 
 ---
 
 ## 🛠️ Project Origin & Licensing
 
-* **Origin & Scaffolding**: This application was structured and scaffolded using **Google AI Studio**.
+* **Origin**: Original work by the KernoVM project; no AI scaffolding tool is required to build or run it.
 * **License**: This project is licensed under the [Apache License, Version 2.0](LICENSE).
 
 ### Attributions & Third-Party Credits

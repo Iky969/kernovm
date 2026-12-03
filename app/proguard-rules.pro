@@ -19,3 +19,23 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# --- K-11 minifyReleaseWithR8: safe keeps + dontwarn (KernoVM) ---
+# Room: keep generated DAOs/entities and Room runtime metadata.
+-keep class com.example.data.** { *; }
+-keep class androidx.room.** { *; }
+-dontwarn androidx.room.**
+# Kotlin / coroutines
+-keep class kotlinx.coroutines.** { *; }
+-dontwarn kotlinx.coroutines.**
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keepattributes *Annotation*
+# OkHttp: optional TLS providers referenced reflectively; not required on Android.
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.apache.harmony.**
+# Compose
+-dontwarn androidx.compose.**

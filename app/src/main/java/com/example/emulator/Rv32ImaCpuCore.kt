@@ -270,13 +270,15 @@ class Rv32ImaCpuCore(
                 executed++
                 continue
             }
-            val fetchOff = curPc - RAM_BASE
-            if (fetchOff < 0 || fetchOff + 4 > ramLimit) {
+            // §5.2: compute fetch offset in Long (RAM_BASE == Int.MIN_VALUE; Int subtraction wraps)
+            // so no integer overflow can pass the bounds check. curPc is 4-byte aligned here.
+            val fetchOffLong = (curPc.toLong() and 0xFFFFFFFFL) - RAM_BASE_LONG
+            if (fetchOffLong < 0L || fetchOffLong + 4L > ramLimit.toLong()) {
                 curPc = takeTrap(curPc, CAUSE_INSN_ACCESS_FAULT, curPc, isInterrupt = false)
                 executed++
                 continue
             }
-            val insn = ramArr[fetchOff ushr 2]
+            val insn = ramArr[(fetchOffLong ushr 2).toInt()]
             var nextPc = curPc + 4
 
             val opcode = insn and 0x7F
@@ -354,8 +356,8 @@ class Rv32ImaCpuCore(
                 0x03 -> { // LOAD
                     val addr = regFile[rs1] + (insn shr 20)
                     val off = addr - RAM_BASE
-                    if (funct3 == 2 && (off and 3) == 0 && off >= 0 && off + 4 <= ramLimit) {
-                        // Fast-path aligned LW from RAM
+                    if (funct3 == 2 && (off and 3) == 0 && off >= 0 && off <= ramLimit - 4) {
+                        // Fast-path aligned LW from RAM (§5.2: no Int overflow in bound check)
                         if (rd != 0) regFile[rd] = ramArr[off ushr 2]
                     } else {
                         val loaded = loadSlow(addr, funct3)
@@ -373,8 +375,8 @@ class Rv32ImaCpuCore(
                     val addr = regFile[rs1] + imm
                     val value = regFile[rs2]
                     val off = addr - RAM_BASE
-                    if (funct3 == 2 && (off and 3) == 0 && off >= 0 && off + 4 <= ramLimit) {
-                        // Fast-path aligned SW to RAM
+                    if (funct3 == 2 && (off and 3) == 0 && off >= 0 && off <= ramLimit - 4) {
+                        // Fast-path aligned SW to RAM (§5.2: no Int overflow in bound check)
                         ramArr[off ushr 2] = value
                         if (reservationValid && reservationAddr == addr) reservationValid = false
                     } else {
@@ -612,15 +614,20 @@ class Rv32ImaCpuCore(
                                 nextPc = takeTrap(curPc, CAUSE_BREAKPOINT, curPc, isInterrupt = false)
                             }
                             0x30200073 -> { // MRET
-                                val mpie = (mstatus and MSTATUS_MPIE) != 0
-                                var newMstatus = mstatus and MSTATUS_MIE.inv()
-                                if (mpie) newMstatus = newMstatus or MSTATUS_MIE
-                                val targetMode = (mstatus ushr 11) and 3
-                                privilegeMode = if (targetMode == 0) PRIVILEGE_U else PRIVILEGE_M
-                                newMstatus = (newMstatus and (0x3 shl 11).inv()) or MSTATUS_MPIE
-                                mstatus = newMstatus
-                                reservationValid = false
-                                nextPc = mepc
+                                // §5.7: MRET is M-mode only; U-mode execution traps illegal instruction.
+                                if (privilegeMode != PRIVILEGE_M) {
+                                    nextPc = takeTrap(curPc, CAUSE_ILLEGAL_INSN, insn, isInterrupt = false)
+                                } else {
+                                    val mpie = (mstatus and MSTATUS_MPIE) != 0
+                                    var newMstatus = mstatus and MSTATUS_MIE.inv()
+                                    if (mpie) newMstatus = newMstatus or MSTATUS_MIE
+                                    val targetMode = (mstatus ushr 11) and 3
+                                    privilegeMode = if (targetMode == 0) PRIVILEGE_U else PRIVILEGE_M
+                                    newMstatus = (newMstatus and (0x3 shl 11).inv()) or MSTATUS_MPIE
+                                    mstatus = newMstatus
+                                    reservationValid = false
+                                    nextPc = mepc
+                                }
                             }
                             0x10500073 -> { // WFI
                                 val now = clockSourceUs()
@@ -723,6 +730,16 @@ class Rv32ImaCpuCore(
     }
 
     private fun readCsr(addr: Int, batchInsnDelta: Int): Int {
+        // §5.7 privilege checks: machine CSRs require M-mode; unprivileged counters in
+        // U-mode additionally require the corresponding mcounteren bit (CY=0, TM=1, IR=2).
+        if (privilegeMode != PRIVILEGE_M) {
+            when (addr) {
+                CSR_CYCLE, CSR_CYCLEH -> if ((mcounteren and 0x1) == 0) { lastCsrIllegal = true; return 0 }
+                CSR_TIME, CSR_TIMEH -> if ((mcounteren and 0x2) == 0) { lastCsrIllegal = true; return 0 }
+                CSR_INSTRET, CSR_INSTRETH -> if ((mcounteren and 0x4) == 0) { lastCsrIllegal = true; return 0 }
+                else -> if (isMachineCsr(addr)) { lastCsrIllegal = true; return 0 }
+            }
+        }
         return when (addr) {
             CSR_MSTATUS -> mstatus
             CSR_MSTATUSH -> 0
@@ -764,7 +781,20 @@ class Rv32ImaCpuCore(
         }
     }
 
+    /**
+     * Machine CSRs require M-mode (§5.7): 0x300-0x3FF, 0x7A0-0x7FF, 0xB00-0xBFF, 0xF00-0xFFF.
+     * Unprivileged counters (0xC00-0xC1F, 0xC80-0xC9F) are NOT machine CSRs; in U-mode they are
+     * gated separately by mcounteren. addr >= 0x300 alone is not sufficient.
+     */
+    private fun isMachineCsr(addr: Int): Boolean =
+        addr in 0x300..0x3FF || addr in 0x7A0..0x7FF || addr in 0xB00..0xBFF || addr in 0xF00..0xFFF
+
     private fun writeCsr(addr: Int, value: Int) {
+        // §5.7: writes to any CSR from U-mode trap (illegal instruction); no writes from U.
+        if (privilegeMode != PRIVILEGE_M) {
+            lastCsrIllegal = true
+            return
+        }
         when (addr) {
             CSR_MSTATUS -> {
                 // Support User mode (0) and Machine mode (3) in MPP; FS=0, VS=0, SD=0
@@ -788,8 +818,9 @@ class Rv32ImaCpuCore(
             CSR_MCAUSE -> mcause = value
             CSR_MTVAL -> mtval = value
             CSR_MIP -> {
-                // Only software-writable bits (none in pure M-mode beyond CLINT MSIP)
-                mip = (mip and (MIP_MSIP or MIP_MTIP or MIP_MEIP))
+                // §5.7: in pure-M No-MMU mode MIP is read-only per spec; no software-writable bits.
+                // (Pending bits are driven by CLINT MSIP/MTIMECMP, VirtIO MEIP, and syncInterrupts.)
+                // Leave unchanged.
             }
             CSR_MCYCLE -> totalCycles = (totalCycles and 0xFFFFFFFFL.inv()) or (value.toLong() and 0xFFFFFFFFL)
             CSR_MCYCLEH -> totalCycles = (totalCycles and 0x00000000FFFFFFFFL) or ((value.toLong() and 0xFFFFFFFFL) shl 32)
@@ -811,8 +842,13 @@ class Rv32ImaCpuCore(
                 return 0
             }
         }
-        val off = addr - RAM_BASE
-        if (off >= 0 && off + width <= ramLimitBytes) {
+        // §5.2: compute RAM offset in Long (RAM_BASE == Int.MIN_VALUE; Int subtraction wraps)
+        // so no integer overflow can sneak an out-of-range access past the bounds check.
+        val addrUnsigned = addr.toLong() and 0xFFFFFFFFL
+        val offLong = addrUnsigned - RAM_BASE_LONG
+        val inRam = offLong >= 0L && offLong + width.toLong() <= ramLimitBytes.toLong()
+        if (inRam) {
+            val off = offLong.toInt()
             val raw = when (width) {
                 1 -> readRamByteUnchecked(off)
                 2 -> {
@@ -912,8 +948,13 @@ class Rv32ImaCpuCore(
             reservationValid = false
         }
 
-        val off = addr - RAM_BASE
-        if (off >= 0 && off + width <= ramLimitBytes) {
+        // §5.2: compute RAM offset in Long (RAM_BASE == Int.MIN_VALUE; Int subtraction wraps)
+        // so no integer overflow can sneak an out-of-range access past the bounds check.
+        val addrUnsigned = addr.toLong() and 0xFFFFFFFFL
+        val offLong = addrUnsigned - RAM_BASE_LONG
+        val inRam = offLong >= 0L && offLong + width.toLong() <= ramLimitBytes.toLong()
+        if (inRam) {
+            val off = offLong.toInt()
             when (width) {
                 1 -> writeRamByteUnchecked(off, value and 0xFF)
                 2 -> {

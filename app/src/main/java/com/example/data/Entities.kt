@@ -29,8 +29,8 @@ data class VmProfile(
     val name: String,
     val description: String = "",
     val ramSizeMb: Int = 64,
-    val cpuThreadCount: Int = 1, // 1..min(4, hostCores) worker/IO thread limit
-    val cpuQuotaPercent: Int = 100, // 25..100 duty-cycle enforcement
+    val cpuThreadCount: Int = 1, // 1..16 validated; emulation is single-hart RV32IMA; value reserved for I/O worker threading, does not add guest CPU harts
+    val cpuQuotaPercent: Int = 100, // 10..100 duty-cycle enforcement (MIN_CPU_QUOTA=10)
     val cpuThreadPriority: String = CpuThreadPriority.NORMAL.name,
     val storageQuotaMb: Int = 128, // Per-VM storage budget in MB
     val kernelImageId: Long,

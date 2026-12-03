@@ -59,8 +59,8 @@ interface LocalImageDao {
 
 @Database(
     entities = [VmProfile::class, LocalImage::class],
-    version = 4,
-    exportSchema = false
+    version = 5,
+    exportSchema = true
 )
 abstract class KernoDatabase : RoomDatabase() {
     abstract fun vmProfileDao(): VmProfileDao
@@ -139,6 +139,13 @@ abstract class KernoDatabase : RoomDatabase() {
             }
         }
 
+        // K-5: safe no-op upgrade 4 -> 5. No schema or data change is needed
+        // (architecture stays 'riscv64'; only strings are touched elsewhere).
+        // Destructive fallback remains removed so unknown upgrades don't silently wipe.
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {}
+        }
+
         @Volatile
         private var instance: KernoDatabase? = null
 
@@ -149,8 +156,7 @@ abstract class KernoDatabase : RoomDatabase() {
                     KernoDatabase::class.java,
                     "kernovm_local.db"
                 )
-                    .addMigrations(MIGRATION_3_4)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

@@ -70,7 +70,7 @@ class VmForegroundService : Service() {
             }
             isRunning = true
             START_NOT_STICKY
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             isRunning = false
             stopSelf()
             START_NOT_STICKY

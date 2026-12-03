@@ -1,18 +1,23 @@
 # Supported guests and architecture boundary
 
 KernoVM is a RISC-V emulator, not a general-purpose x86 PC emulator. The
-current profile schema targets RV64 (`riscv64`), while the bundled execution
-core and built-in diagnostic ROM use RV32IMA.
+bundled execution core is **RV32IMA M-Mode No-MMU**, and the built-in
+diagnostic ROM uses RV32IMA. The profile schema uses `riscv64` / `riscv32`;
+the `riscv64` value is a **legacy label kept for DB compatibility and does not
+imply RV64 hardware** — generated FDT advertises `riscv,isa=rv32ima` and
+`mmu-type=riscv,none`.
 
 ## Expected to work
-- RV64 Linux installer ISO images, currently represented by the Alpine Linux
-  Standard RV64 ISO entry in `StoreCatalog`.
-- RV64 root filesystem archives, currently represented by the Alpine RV64
-  minirootfs entry.
-- RV64 Linux kernel images and RISC-V EFI binaries that pass
-  `ArchitectureValidator`.
+- RV32IMA-compatible M-Mode No-MMU RISC-V kernels and bare-metal images that
+  pass `ArchitectureValidator`.
 - The built-in RV32IMA diagnostic ROM, which is an offline built-in item and is
   explicitly allowed by the validator.
+
+## Known catalog entries that cannot boot on this core
+- The Store still lists **Alpine RV64** (`riscv64` minirootfs) and **Alpine
+  Linux Standard RV64 (ISO)** (`StoreCatalog`); these target RV64 hardware and
+  **cannot boot on the RV32IMA core**. They may pass an architecture check but
+  are not expected to boot.
 
 ## Rejected by policy
 - Non-RISC-V images, including x86_64/amd64, ARM64/AArch64, ARMv7, PowerPC,

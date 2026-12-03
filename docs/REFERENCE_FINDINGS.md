@@ -40,7 +40,7 @@ or REA analysis was performed on those apps.
 4. If limits or paid tiers are introduced later, publish a comparison table and timer rules instead of relying on in-app discovery.[11][14][20]
 5. Document each permission purpose and keep network services localhost by default unless the user opts into LAN access.[19][16][5]
 6. Surface install/export progress and failures clearly; add backup/restore and lightweight RAM/storage/port gauges over time.[19][3]
-7. Move release signing material out of git and use repository secrets/variables; the keystores currently in the repo are demo-only. This recommendation comes from local audit, not from the referenced apps.
+7. Keep release signing material out of git and supply it via environment variables / repository secrets; keystores are NOT committed and no `android` default password exists. See `docs/RELEASE_SIGNING.md`. This recommendation comes from local audit, not from the referenced apps.
 
 ## Sources
 

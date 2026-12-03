@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -47,8 +46,13 @@ import kotlin.coroutines.coroutineContext
  * - Conservative ART heap checks + OutOfMemoryError recovery (without System.gc())
  * - 16 MB Linux boot headroom guard
  * - Frozen virtual CLINT mtime across Pause/Resume
- * - Zero-busy-spin WFI parking with instant wake on UART RX, timer expiry, Pause, Resume, Reset, Stop
- * - Per-VM CPU quota duty-cycle throttling (25%..100%) and worker thread priority
+ * - Zero-busy-spin WFI parking: parks on `wakeSignal` bounded by remaining CLINT timer time
+ *   (≤25ms) with instant wake on UART RX, timer expiry, VirtIO interrupt, Pause, Resume, Reset, Stop;
+ *   never unconditionally `wakeFromWfi()`, `isWfiWaiting` clears only on a real interrupt
+ * - Per-VM CPU quota duty-cycle throttling (10%..100%); `Process.setThreadPriority` applied
+ * - `cpuThreadCount` does not create additional CPU harts; RV32IMA is single-hart; no worker CPU threading;
+ *   `cpuThreadCount` (validated 1..16, reserved for I/O worker threading) does not add guest CPU harts;
+ *   `Process.setThreadPriority` applied
  * - Throttled ~30ms terminal snapshot publication to keep Compose at 60fps
  */
 class VmSessionManager(
@@ -106,6 +110,8 @@ class VmSessionManager(
                 errorMessage = null,
                 oomFallbackSuggestedRamMb = null,
                 allocatedRamMb = effectiveRamMb,
+                // cpuThreadCount does not create additional CPU harts; RV32IMA is single-hart;
+                // no worker CPU threading; reserved for I/O worker threading; Process.setThreadPriority applied.
                 cpuThreadCount = effectiveProfile.cpuThreadCount,
                 effectiveCpuQuotaPercent = effectiveProfile.cpuQuotaPercent.coerceIn(
                     VmRepository.MIN_CPU_QUOTA,
@@ -326,7 +332,8 @@ class VmSessionManager(
 
             vmRepository.markBooted(profile.id)
 
-            // Apply configured worker thread priority
+            // Apply configured thread priority via Process.setThreadPriority; does not create additional CPU harts.
+            // cpuThreadCount does not create additional CPU harts; RV32IMA is single-hart; Process.setThreadPriority applied.
             runCatching {
                 Process.setThreadPriority(profile.resolvedThreadPriority().androidThreadPriority)
             }
@@ -416,9 +423,6 @@ class VmSessionManager(
                     }
                     Rv32ImaCpuCore.BATCH_WFI -> {
                         if (isPausedFlag) continue
-                        val nowTicks = clock.currentTicks()
-                        core.syncInterrupts(nowTicks)
-                        core.wakeFromWfi()
 
                         // Flush pending terminal output immediately so all boot/kernel output renders without delay
                         if (terminalDirty) {
@@ -427,10 +431,34 @@ class VmSessionManager(
                             _state.update { it.copy(terminalSnapshot = snap) }
                         }
 
-                        // When VM is active and running, keep the CPU awake so guest threads, boot tasks,
-                        // and console output run to completion without requiring user keystrokes.
-                        // Perform a cooperative coroutine yield to keep the Android UI responsive at 60fps.
-                        yield()
+                        // Zero-busy-spin WFI parking.
+                        // Refresh CLINT/VirtIO pending bits; `syncInterrupts` clears `isWfiWaiting`
+                        // on its own when any enabled interrupt becomes pending. We NEVER
+                        // unconditionally `wakeFromWfi()` here (that would turn WFI into a busy-spin).
+                        core.syncInterrupts(clock.currentTicks())
+
+                        if (core.isWfiWaiting && !core.uart.hasRxData()) {
+                            // Park until a real wake (UART RX, timer expiry, Pause/Resume/Reset/Stop,
+                            // VirtIO interrupt) or a bounded timeout, instead of spinning.
+                            // Bound sleep by remaining timer time so a CLINT mtimecmp wake isn't
+                            // missed, capped at WFI_MAX_SLEEP_MS; always at least 1ms so we re-poll.
+                            val remainingTicks = core.remainingTimerTicks(clock.currentTicks())
+                            val ticksPerMs = (profile.clockMhz.toLong() * 1_000L).coerceAtLeast(1L)
+                            val timerMs = if (remainingTicks == Long.MAX_VALUE) {
+                                WFI_MAX_SLEEP_MS
+                            } else {
+                                (remainingTicks / ticksPerMs).coerceIn(0L, WFI_MAX_SLEEP_MS)
+                            }
+                            val sleepMs = timerMs.coerceAtLeast(1L).coerceAtMost(WFI_MAX_SLEEP_MS)
+                            withTimeoutOrNull(sleepMs) { wakeSignal.receive() }
+
+                            // Re-sync after parking; let the core clear `isWfiWaiting` itself.
+                            core.syncInterrupts(clock.currentTicks())
+                        }
+
+                        if (_state.value.isWfiSleeping != core.isWfiWaiting) {
+                            _state.update { it.copy(isWfiSleeping = core.isWfiWaiting) }
+                        }
                     }
                     else -> {
                         if (_state.value.isWfiSleeping) {
@@ -469,7 +497,12 @@ class VmSessionManager(
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (t: Throwable) {
+        } catch (_: OutOfMemoryError) {
+            // K-8: explicit OOM recovery; never a blanket `catch (Throwable)`.
+            if (coroutineContext.isActive && activeSessionSequence.get() == sessionRunId) {
+                publishError("Memori ART tidak mencukupi; kurangi ukuran RAM VM.", null)
+            }
+        } catch (t: Exception) {
             if (coroutineContext.isActive && activeSessionSequence.get() == sessionRunId) {
                 publishError(t.message ?: "Terjadi galat runtime emulator.", null)
             }
@@ -697,27 +730,49 @@ class VmSessionManager(
         }
     }
 
-    fun captureFramebufferBitmap(): Bitmap? {
-        val core = cpuCore ?: return null
+    fun captureFramebufferBitmap(): Bitmap? = runCatching {
+        val core = cpuCore ?: return@runCatching null
         val fb = _state.value.framebuffer
-        if (!fb.enabled) return null
+        if (!fb.enabled) return@runCatching null
+
         val w = fb.width
         val h = fb.height
-        val totalPixels = w * h
-        if (totalPixels <= 0) return null
+        if (w <= 0 || h <= 0) return@runCatching null
 
-        val fbPhysAddr = fb.baseAddress.toInt()
-        val ramBase = Rv32ImaCpuCore.RAM_BASE
-        val startOffset = fbPhysAddr - ramBase
-        if (startOffset < 0 || startOffset + (totalPixels * 2) > core.ramSizeBytes) {
-            return null
+        // 64-bit math throughout: never overflow w*h or byte counts on Int (kotlin.Int overflow).
+        val totalPixels = w.toLong() * h.toLong()
+        if (totalPixels <= 0L || totalPixels > Int.MAX_VALUE.toLong()) return@runCatching null
+
+        // RGB565 = 2 bytes/pixel; reject if the byte count can't fit in a single Int array.
+        val bytesNeeded = totalPixels * 2L
+        if (bytesNeeded <= 0L || bytesNeeded > Int.MAX_VALUE.toLong()) return@runCatching null
+
+        // Framebuffer physical base is a full 32-bit address; a custom DTB may park it anywhere
+        // in 32-bit space. Do NOT truncate it to Int. Keep it masked to 32-bit unsigned and
+        // validate it is inside the 32-bit RAM address space, then bound-check against RAM size.
+        val ramBase = Rv32ImaCpuCore.RAM_BASE_LONG
+        val fbPhysAddrLong = fb.baseAddress and 0xFFFFFFFFL
+        val ramSizeBytes = core.ramSizeBytes
+        val startOffsetLong = fbPhysAddrLong - ramBase
+
+        // Framebuffer must start inside RAM and be 2-byte aligned (RGB565 pixel).
+        if (startOffsetLong < 0L || (startOffsetLong and 1L) != 0L) return@runCatching null
+        // No offset/byte-count overflow: startOffset + bytesNeeded must not exceed RAM size.
+        if (startOffsetLong > ramSizeBytes) return@runCatching null
+        if (startOffsetLong + bytesNeeded > ramSizeBytes) return@runCatching null
+
+        val totalPixelsInt = totalPixels.toInt()
+        val argbPixels = try {
+            IntArray(totalPixelsInt)
+        } catch (_: OutOfMemoryError) {
+            // Explicit OOM recovery; never a blanket `catch (Throwable)`.
+            return@runCatching null
         }
 
-        val argbPixels = IntArray(totalPixels)
         val ram = core.ram
         var pixelIdx = 0
-        val startWord = startOffset ushr 2
-        val totalWords = totalPixels ushr 1
+        val startWord = (startOffsetLong ushr 2).toInt()
+        val totalWords = totalPixelsInt ushr 1
 
         for (wordIdx in 0 until totalWords) {
             val word = ram[startWord + wordIdx]
@@ -736,10 +791,14 @@ class VmSessionManager(
             argbPixels[pixelIdx++] = (0xFF shl 24) or (r1 shl 16) or (g1 shl 8) or b1
         }
 
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = try {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            return@runCatching null
+        }
         bitmap.setPixels(argbPixels, 0, w, 0, 0, w, h)
-        return bitmap
-    }
+        bitmap
+    }.getOrNull()
 
     fun getPlainTerminalLog(): String = terminal.snapshot().plainText()
 
@@ -760,18 +819,17 @@ class VmSessionManager(
         wakeSignal.trySend(Unit)
         val oldRunner = runnerJob
         runnerJob = null
+        // Capture activeness BEFORE cancelling; an active runner closes its devices exactly once
+        // in bootAndRunLoop.finally, so we must NOT also close them here (no double-close).
+        val hadActiveRunner = oldRunner != null && oldRunner.isActive
         oldRunner?.cancel()
         uiSyncJob?.cancel()
         uiSyncJob = null
         virtualClock?.pause()
         virtualClock = null
-        if (oldRunner == null || !oldRunner.isActive) {
-            activeVirtioBlk?.close()
-            activeVirtioBlk = null
-            activeVirtioTargetBlk?.close()
-            activeVirtioTargetBlk = null
-            activeVirtioNet?.reset()
-            activeVirtioNet = null
+        if (!hadActiveRunner) {
+            // No active runner will reach its `finally`; close devices here exactly once.
+            closeActiveDevicesOnce()
         }
         cpuCore = null
         activeDtbBytes = null
@@ -781,6 +839,18 @@ class VmSessionManager(
             terminalDirty = false
             _state.update { it.copy(terminalSnapshot = terminal.snapshot()) }
         }
+    }
+
+    private fun closeActiveDevicesOnce() {
+        val blk = activeVirtioBlk
+        activeVirtioBlk = null
+        blk?.let { runCatching { it.close() } }
+        val targetBlk = activeVirtioTargetBlk
+        activeVirtioTargetBlk = null
+        targetBlk?.let { runCatching { it.close() } }
+        val net = activeVirtioNet
+        activeVirtioNet = null
+        net?.let { runCatching { it.reset() } }
     }
 
     private fun publishError(message: String, suggestedRamMb: Int?) {

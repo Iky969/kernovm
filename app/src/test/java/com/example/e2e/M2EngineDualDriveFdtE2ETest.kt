@@ -392,10 +392,10 @@ class M2EngineDualDriveFdtE2ETest {
         val dtb = DeviceTreeBuilder.build(ramSizeBytes = 64L * 1024L * 1024L)
         val parsed = FdtInspector.parse(dtb)
 
-        assertEquals("KernoVM RV64", parsed.modelName)
-        assertEquals("rv64ima", parsed.targetArchitectureIsa)
-        assertEquals(listOf("riscv-minimal", "kernovm,rv64"), parsed.nodes["/"]?.stringListProp("compatible"))
-        assertEquals("riscv,sv39", parsed.nodes["/cpus/cpu@0"]?.stringProp("mmu-type"))
+        assertEquals("KernoVM RV32IMA M-Mode No-MMU", parsed.modelName)
+        assertEquals("rv32ima", parsed.targetArchitectureIsa)
+        assertEquals(listOf("riscv-minimal-nommu", "kernovm,rv32ima"), parsed.nodes["/"]?.stringListProp("compatible"))
+        assertEquals("riscv,none", parsed.nodes["/cpus/cpu@0"]?.stringProp("mmu-type"))
     }
 
     @Test

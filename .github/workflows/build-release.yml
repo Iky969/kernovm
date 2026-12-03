@@ -13,30 +13,47 @@ on:
         required: false
         default: ''
 
-permissions:
-  contents: write
+# K-6: no workflow-wide access. Nothing runs unless granted per job below.
+permissions: {}
 
 jobs:
   build:
     name: Test & Build Android APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      is_release: ${{ steps.meta.outputs.is_release }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
 
     steps:
       - name: Checkout Source Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Resolve Version Metadata
         id: meta
+        shell: bash
+        env:
+          # K-6: untrusted input passed via env, never interpolated into shell.
+          RAW: ${{ inputs.version }}
         run: |
+          set -euo pipefail
+          VERSION_RE='^[0-9A-Za-z.+-]+$'
+
+          RAW="$RAW"
+
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            # K-6: tag-derived version; validated below before any output.
             VER="${GITHUB_REF#refs/tags/v}"
             IS_RELEASE="true"
             IS_PRERELEASE="false"
             if [[ "$VER" == *-* ]]; then
               IS_PRERELEASE="true"
             fi
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
-            RAW="${{ inputs.version }}"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${RAW}" ]]; then
             VER="${RAW#v}"
             IS_RELEASE="true"
             IS_PRERELEASE="false"
@@ -44,74 +61,72 @@ jobs:
               IS_PRERELEASE="true"
             fi
           else
-            BASE_VER=$(grep -E 'val baseVersionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)
+            BASE_VER=$(grep -E 'val baseVersionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1 || true)
             BASE_VER="${BASE_VER:-0.1.0}"
             VER="${BASE_VER}-dev.${GITHUB_RUN_NUMBER}"
             IS_RELEASE="false"
             IS_PRERELEASE="true"
           fi
-          echo "version=${VER}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
-          echo "is_release=${IS_RELEASE}" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+          # K-6: strict allowlist; blocks newline/=/... GITHUB_OUTPUT injection.
+          if ! printf '%s' "$VER" | grep -Eq "$VERSION_RE"; then
+            printf '::error::Invalid version string: %s\n' "$VER" >&2
+            exit 1
+          fi
+
+          TAG="v${VER}"
+          # K-6: sanitized values; write with printf '%s', not echo.
+          printf '%s' "version=${VER}"$'\n' >> "$GITHUB_OUTPUT"
+          printf '%s' "tag=${TAG}"$'\n' >> "$GITHUB_OUTPUT"
+          printf '%s' "is_release=${IS_RELEASE}"$'\n' >> "$GITHUB_OUTPUT"
+          printf '%s' "is_prerelease=${IS_PRERELEASE}"$'\n' >> "$GITHUB_OUTPUT"
 
       - name: Set up Java JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare Keystores & Environment
-        run: |
-          cp .env.example .env
-
-          if [ ! -f "my-upload-key.jks" ]; then
-            keytool -genkeypair -v \
-              -keystore my-upload-key.jks \
-              -alias upload \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass android \
-              -keypass android \
-              -dname "CN=KernoVM Release, OU=Mobile, O=Iky969, C=ID"
-          fi
-
-          if [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -alias androiddebugkey \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass android \
-              -keypass android \
-              -dname "CN=Android Debug, O=Android, C=US"
-          fi
-
-          chmod +x gradlew
+      - name: Prepare Gradle
+        # K-1/K-9: no committed keystore, no keytool, no `cp .env.example .env`.
+        run: chmod +x gradlew
 
       - name: Run Unit & E2E Tests
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Build Debug & Release APKs
+      - name: Build Debug APK
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
-          STORE_PASSWORD: android
-          KEY_PASSWORD: android
-        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Build Release APK
+        # K-1: release signing reads a keystore injected at runtime via secrets;
+        # nothing is committed and no `keytool`/`android` passwords are used.
+        # App signing config must read KEYSTORE_PATH/STORE_PASSWORD/KEY_ALIAS/
+        # KEY_PASSWORD from the environment. If no secrets are provided, Gradle
+        # produces an unsigned release (app-release-unsigned.apk) or fails per
+        # app signing config; this step keeps `assembleRelease`. See signing
+        # docs in app/build.gradle.kts.
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Prepare Versioned APK Artifacts
         env:
           VER: ${{ steps.meta.outputs.version }}
         run: |
+          set -euo pipefail
           mkdir -p dist
           if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
             cp app/build/outputs/apk/release/app-release.apk "dist/KernoVM-v${VER}-release.apk"
@@ -127,20 +142,35 @@ jobs:
           ls -la dist/
 
       - name: Upload APKs to Workflow Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: KernoVM-v${{ steps.meta.outputs.version }}-APKs
           path: dist/*
 
-      - name: Publish Versioned GitHub Release
-        uses: softprops/action-gh-release@v2
-        if: steps.meta.outputs.is_release == 'true'
+  release:
+    name: Publish Versioned GitHub Release
+    runs-on: ubuntu-latest
+    needs: build
+    if: needs.build.outputs.is_release == 'true'
+    # K-6: only the release job gets write access; softprops needs contents:write.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: "KernoVM ${{ steps.meta.outputs.tag }}"
+          name: KernoVM-v${{ needs.build.outputs.version }}-APKs
+          path: dist
+
+      - name: Publish Versioned GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          name: "KernoVM ${{ needs.build.outputs.tag }}"
           generate_release_notes: true
           draft: false
-          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          prerelease: ${{ needs.build.outputs.is_prerelease == 'true' }}
           files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

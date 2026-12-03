@@ -108,23 +108,23 @@ class VmGuardsAndValidationTest {
 
     @Test
     fun resolveCandidateDownloadUrlsGeneratesMirrorsForGithubRawAndCdn() {
-        val rawGhUrl = "https://raw.githubusercontent.com/Iky969/vm/main/README.md"
+        val rawGhUrl = "https://raw.githubusercontent.com/Iky969/kernovm/main/README.md"
         val resolved = ImageRepository.resolveCandidateDownloadUrls(rawGhUrl)
 
         // Must start with primary URL
         assertEquals(rawGhUrl, resolved.first())
         // Must contain jsdelivr CDN mirror
         assertTrue(
-            resolved.any { it.contains("cdn.jsdelivr.net/gh/Iky969/vm@main/README.md") }
+            resolved.any { it.contains("cdn.jsdelivr.net/gh/Iky969/kernovm@main/README.md") }
         )
         // Must contain github.com web raw mirror
         assertTrue(
-            resolved.any { it.contains("github.com/Iky969/vm/raw/main/README.md") }
+            resolved.any { it.contains("github.com/Iky969/kernovm/raw/main/README.md") }
         )
 
         // Custom mirror deduplication
         val explicitMirrors = listOf(
-            "https://cdn.jsdelivr.net/gh/Iky969/vm@main/README.md",
+            "https://cdn.jsdelivr.net/gh/Iky969/kernovm@main/README.md",
             "https://backup-mirror.local/sample.bin"
         )
         val resolvedWithExplicit = ImageRepository.resolveCandidateDownloadUrls(rawGhUrl, explicitMirrors)

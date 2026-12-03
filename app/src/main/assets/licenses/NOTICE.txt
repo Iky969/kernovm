@@ -1,5 +1,5 @@
 KernoVM
-Copyright 2026 Iky969 (https://github.com/Iky969/vm)
+Copyright 2026 Iky969 (https://github.com/Iky969/kernovm)
 
 This product includes software developed as part of the KernoVM project,
 licensed under the Apache License, Version 2.0 (see LICENSE).

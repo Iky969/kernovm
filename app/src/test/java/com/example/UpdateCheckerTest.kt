@@ -22,24 +22,24 @@ class UpdateCheckerTest {
       {
         "tag_name": "test-v1.0-build6",
         "name": "KernoVM Test Build #6",
-        "html_url": "https://github.com/Iky969/vm/releases/tag/test-v1.0-build6",
+        "html_url": "https://github.com/Iky969/kernovm/releases/tag/test-v1.0-build6",
         "body": "## 🧪 KernoVM Test Pre-Release (Build #6)\n\n* Added Simple Framebuffer\n* Added VirtIO-Net",
         "draft": false,
         "assets": [
           {
             "name": "KernoVM-v1.0-debug.apk",
-            "browser_download_url": "https://github.com/Iky969/vm/releases/download/test-v1.0-build6/KernoVM-v1.0-debug.apk"
+            "browser_download_url": "https://github.com/Iky969/kernovm/releases/download/test-v1.0-build6/KernoVM-v1.0-debug.apk"
           },
           {
             "name": "KernoVM-v1.0-release.apk",
-            "browser_download_url": "https://github.com/Iky969/vm/releases/download/test-v1.0-build6/KernoVM-v1.0-release.apk"
+            "browser_download_url": "https://github.com/Iky969/kernovm/releases/download/test-v1.0-build6/KernoVM-v1.0-release.apk"
           }
         ]
       },
       {
         "tag_name": "test-v1.0-build4",
         "name": "KernoVM Test Build #4",
-        "html_url": "https://github.com/Iky969/vm/releases/tag/test-v1.0-build4",
+        "html_url": "https://github.com/Iky969/kernovm/releases/tag/test-v1.0-build4",
         "body": "Older release",
         "draft": false,
         "assets": []
@@ -58,8 +58,8 @@ class UpdateCheckerTest {
         requireNotNull(info)
 
         assertEquals("KernoVM Test Build #6", info.latestVersion)
-        assertEquals("https://github.com/Iky969/vm/releases/download/test-v1.0-build6/KernoVM-v1.0-release.apk", info.downloadUrl)
-        assertEquals("https://github.com/Iky969/vm/releases/tag/test-v1.0-build6", info.htmlUrl)
+        assertEquals("https://github.com/Iky969/kernovm/releases/download/test-v1.0-build6/KernoVM-v1.0-release.apk", info.downloadUrl)
+        assertEquals("https://github.com/Iky969/kernovm/releases/tag/test-v1.0-build6", info.htmlUrl)
         assertTrue(info.releaseNotes.contains("Added Simple Framebuffer"))
         assertTrue("Build 6 must be newer than Build 1", info.isNewer)
     }
@@ -102,7 +102,7 @@ class UpdateCheckerTest {
         [
           {
             "tag_name": "test-v1.0-build7",
-            "html_url": "https://github.com/Iky969/vm/releases/tag/test-v1.0-build7",
+            "html_url": "https://github.com/Iky969/kernovm/releases/tag/test-v1.0-build7",
             "body": "No asset attached",
             "draft": false,
             "assets": []
@@ -111,19 +111,19 @@ class UpdateCheckerTest {
         """.trimIndent()
         val info = UpdateChecker.parseReleasesJson(noAssetsJson, currentBuild = 1)
         assertNotNull(info)
-        assertEquals("https://github.com/Iky969/vm/releases/tag/test-v1.0-build7", info!!.downloadUrl)
+        assertEquals("https://github.com/Iky969/kernovm/releases/tag/test-v1.0-build7", info!!.downloadUrl)
     }
 
     @Test
     fun liveCheckForUpdateReturnsValidReleaseInfo() = runTest {
-        // Queries real public GitHub releases API for Iky969/vm
+        // Queries real public GitHub releases API for Iky969/kernovm
         val checker = UpdateChecker(currentBuild = 1)
         val info = checker.checkForUpdate()
         // If network is reachable, info should have latest release
         if (info != null) {
             assertTrue(info.latestVersion.isNotEmpty())
             assertTrue(info.downloadUrl.startsWith("https://"))
-            assertTrue(info.htmlUrl.startsWith("https://github.com/Iky969/vm/releases"))
+            assertTrue(info.htmlUrl.startsWith("https://github.com/Iky969/kernovm/releases"))
         }
     }
 }

@@ -35,22 +35,22 @@ class AboutAndUpdateDialogTest {
         val info = AppUpdateInfo(
             latestVersion = "KernoVM v1.1",
             releaseNotes = "Added new features and bugfixes",
-            downloadUrl = "https://github.com/Iky969/vm/releases/download/v1.1/KernoVM-v1.1-release.apk",
-            htmlUrl = "https://github.com/Iky969/vm/releases/tag/v1.1",
+            downloadUrl = "https://github.com/Iky969/kernovm/releases/download/v1.1/KernoVM-v1.1-release.apk",
+            htmlUrl = "https://github.com/Iky969/kernovm/releases/tag/v1.1",
             isNewer = true
         )
 
         assertEquals("KernoVM v1.1", info.latestVersion)
         assertEquals("Added new features and bugfixes", info.releaseNotes)
-        assertEquals("https://github.com/Iky969/vm/releases/download/v1.1/KernoVM-v1.1-release.apk", info.downloadUrl)
-        assertEquals("https://github.com/Iky969/vm/releases/tag/v1.1", info.htmlUrl)
+        assertEquals("https://github.com/Iky969/kernovm/releases/download/v1.1/KernoVM-v1.1-release.apk", info.downloadUrl)
+        assertEquals("https://github.com/Iky969/kernovm/releases/tag/v1.1", info.htmlUrl)
         assertTrue(info.isNewer)
     }
 
     @Test
     fun openBrowserUrlLaunchesViewIntentWithNewTaskFlag() {
         val context = RuntimeEnvironment.getApplication()
-        val targetUrl = "https://github.com/Iky969/vm"
+        val targetUrl = "https://github.com/Iky969/kernovm"
 
         openBrowserUrl(context, targetUrl)
 
@@ -67,19 +67,19 @@ class AboutAndUpdateDialogTest {
         assertEquals("0.1.0", UpdateChecker.CURRENT_VERSION_NAME)
         assertEquals(BuildConfig.VERSION_CODE, UpdateChecker.CURRENT_BUILD_NUMBER)
         assertTrue(UpdateChecker.CURRENT_BUILD_NUMBER >= 1)
-        assertEquals("https://api.github.com/repos/Iky969/vm/releases", UpdateChecker.DEFAULT_RELEASES_URL)
+        assertEquals("https://api.github.com/repos/Iky969/kernovm/releases", UpdateChecker.DEFAULT_RELEASES_URL)
 
         // Verify required attributions (no Google AI Studio scaffolding claim; K-9 honesty)
         val expectedHeader = "KernoVM v${UpdateChecker.CURRENT_VERSION_NAME}"
         assertTrue(expectedHeader.contains("KernoVM v0.1.0"))
         assertFalse(expectedHeader.contains("Google AI Studio"))
 
-        val expectedRepo = "https://github.com/Iky969/vm"
+        val expectedRepo = "https://github.com/Iky969/kernovm"
         val expectedAuthor = "Iky969"
         val expectedYear = "2026"
         val expectedCopyright = "© $expectedYear $expectedAuthor"
 
-        assertEquals("https://github.com/Iky969/vm", expectedRepo)
+        assertEquals("https://github.com/Iky969/kernovm", expectedRepo)
         assertEquals("Iky969", expectedAuthor)
         assertTrue(expectedCopyright.contains("2026"))
         assertTrue(expectedCopyright.contains("Iky969"))

@@ -227,7 +227,7 @@ fun AboutDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                openBrowserUrl(context, "https://github.com/Iky969/vm")
+                                openBrowserUrl(context, "https://github.com/Iky969/kernovm")
                             }
                             .testTag("about_repo_link")
                     ) {
@@ -245,7 +245,7 @@ fun AboutDialog(
                                     color = TerminalTextSecondary
                                 )
                                 Text(
-                                    text = "https://github.com/Iky969/vm",
+                                    text = "https://github.com/Iky969/kernovm",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TerminalSlatePrimary,
                                     textDecoration = TextDecoration.Underline

@@ -57,14 +57,14 @@ class UpdateChecker(
     }
 
     companion object {
-        const val DEFAULT_RELEASES_URL = "https://api.github.com/repos/Iky969/vm/releases"
+        const val DEFAULT_RELEASES_URL = "https://api.github.com/repos/Iky969/kernovm/releases"
         const val CURRENT_VERSION_NAME = "0.1.0"
 
         /** K-10: maximum number of bytes read from a releases response body. */
         const val MAX_RELEASES_BYTES: Long = 1_000_000L
 
         /** Fallback https page when a release `html_url` is missing or not https. */
-        const val DEFAULT_RELEASES_HTML_URL = "https://github.com/Iky969/vm/releases"
+        const val DEFAULT_RELEASES_HTML_URL = "https://github.com/Iky969/kernovm/releases"
 
         val CURRENT_BUILD_NUMBER: Int = runCatchingSafe { BuildConfig.VERSION_CODE }.getOrDefault(1)
 
